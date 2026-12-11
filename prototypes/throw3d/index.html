@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ボールカメラ砦くずし</title>
+<meta name="claude:search" content="縦画面の3D物理ゲーム。手前から奥の砦へボールを投げ、投げた瞬間にカメラがボール視点に切り替わって一緒に飛んでいく。木・石・氷で組まれた小屋にかくれたスライムを全部倒すとステージクリア。Three.js と cannon-es を使った、晴れた草原の砦崩しゲーム。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 陽気な外遊び、手ざわりのあるおもちゃの3D
+   IDEA: 草原の奥に建つ積み木の小屋へ、ボールを放り込む。投げたらボールに乗って一緒に飛ぶ
+   PICTURE: 縦長の3D画面そのもの。手前にボール、奥に砦、両脇に木
+   COLOUR and TYPE: 空色 #8fd0f5、草の緑 #6dbb4f、紫のスライム #8a5cf6、差し色の黄 #ffd23f。M PLUS Rounded 1c
+   LAYOUT: 画面いっぱいの縦長ゲーム、上にステータス、下に操作ヒント */
+:root{color-scheme:light dark;--bg:light-dark(#eaf5fb,#10182a);--ink:light-dark(#1b2a40,#eaf5fb);--panel:#1b2a40;--acc:#ffd23f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "M PLUS Rounded 1c",system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column;align-items:center}
+h1{margin:12px 0 8px;font-size:clamp(22px,5vw,28px);line-height:1.05;font-weight:800;text-align:center}
+.wrap{position:relative;width:min(100% - 16px,440px,calc((100vh - 110px) * 9 / 16));aspect-ratio:9/16;border-radius:20px;overflow:hidden;background:#8fd0f5;box-shadow:0 18px 40px -18px #0008,0 0 0 4px var(--panel)}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.hud{position:absolute;inset:10px 10px auto;display:flex;justify-content:space-between;gap:8px;pointer-events:none;color:#1b2a40;font-size:13px}
+.chip{background:#ffffffd9;border-radius:999px;padding:4px 12px;white-space:nowrap}
+.chip b{font-size:17px;font-variant-numeric:tabular-nums}
+.cam{position:absolute;left:50%;top:52px;transform:translateX(-50%);background:#1b2a40cc;color:#ffd23f;font-weight:800;font-size:13px;border-radius:999px;padding:3px 12px;pointer-events:none;transition:opacity .3s}
+.ov{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:#1b2a40cc;color:#eaf5fb;padding:20px}
+.ov[hidden]{display:none}
+.ov h2{margin:0 0 8px;font-size:clamp(28px,8vw,40px);line-height:1.05;font-weight:800;color:var(--acc)}
+.ov p{margin:0 auto 18px;max-width:26ch}
+button{font:inherit;font-weight:800;font-size:17px;min-height:48px;padding:0 26px;border:0;border-radius:999px;background:var(--acc);color:#1b2a40;cursor:pointer;box-shadow:0 4px 0 #c89a10}
+button:active{transform:translateY(2px)}
+button:focus-visible{outline:3px solid #8a5cf6;outline-offset:3px}
+.tool{position:absolute;right:10px;bottom:10px;min-height:40px;font-size:14px;padding:0 16px;background:#ffffffd9;box-shadow:0 3px 0 #9fb3c6}
+.hint{font-size:14px;opacity:.75;padding:10px 16px 18px;text-align:center}
+</style>
+</head>
+<body>
+<h1>ボールカメラ砦くずし</h1>
+<div class="wrap" id="wrap">
+  <div class="hud">
+    <span class="chip">ステージ <b id="lv">1</b>/3</span>
+    <span class="chip">残り <b id="shots">4</b></span>
+    <span class="chip"><b id="score">0</b></span>
+  </div>
+  <div class="cam" id="cam" style="opacity:0">ボールカメラ</div>
+  <button class="tool" id="retry" hidden>やりなおす</button>
+  <div class="ov" id="start">
+    <div>
+      <h2>奥の砦をねらえ！</h2>
+      <p id="smsg">画面を下に引っぱって力をため、左右で向きを決めて離すと投げます。投げたらボールと一緒に飛んでいきます。</p>
+      <button id="go" disabled>読み込み中…</button>
+    </div>
+  </div>
+  <div class="ov" id="result" hidden>
+    <div><h2 id="rt"></h2><p id="rm"></p><button id="rbtn"></button></div>
+  </div>
+</div>
+<div class="hint">下に引っぱる＝強さ　左右＝向き　離す＝投げる</div>
+
+<script type="module">
+let THREE, CANNON;
+try {
+  THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+  CANNON = await import('https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js');
+} catch (e) {
+  document.getElementById('smsg').textContent = '3Dの部品を読み込めませんでした。ネットにつながっているか確認して、ページを開き直してください。';
+  document.getElementById('go').textContent = '読み込めません';
+  throw e;
+}
+const $ = id => document.getElementById(id);
+const wrap = $('wrap');
+
+/* ---------- 3D の土台 ---------- */
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+wrap.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#8fd0f5');
+scene.fog = new THREE.Fog('#bfe6fb', 40, 110);
+const camera = new THREE.PerspectiveCamera(60, 9/16, 0.1, 300);
+scene.add(new THREE.HemisphereLight('#ffffff', '#5a8a3a', 1.1));
+const sun = new THREE.DirectionalLight('#fff3dc', 2.2);
+sun.position.set(12, 25, -8); sun.target.position.set(0, 0, -28);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, {left:-16, right:16, top:16, bottom:-16, near:1, far:80});
+scene.add(sun, sun.target);
+function resize(){ const w = wrap.clientWidth, h = wrap.clientHeight; renderer.setSize(w, h, false); camera.aspect = w/h; camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(wrap);
+
+// 地面・道・木（飾り）
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshStandardMaterial({color:'#6dbb4f'}));
+ground.rotation.x = -Math.PI/2; ground.receiveShadow = true; scene.add(ground);
+const path = new THREE.Mesh(new THREE.PlaneGeometry(3, 40), new THREE.MeshStandardMaterial({color:'#d9c58f'}));
+path.rotation.x = -Math.PI/2; path.position.set(0, 0.01, -14); path.receiveShadow = true; scene.add(path);
+const trunkM = new THREE.MeshStandardMaterial({color:'#7a4a22'}), leafM = new THREE.MeshStandardMaterial({color:'#3f8f3a', flatShading:true});
+for (let i = 0; i < 26; i++){
+  const side = i % 2 ? 1 : -1, x = side * (7 + Math.random()*9), z = 4 - i*2.6 - Math.random()*2, s = .8 + Math.random()*.7;
+  const tr = new THREE.Mesh(new THREE.CylinderGeometry(.2*s,.25*s,1.4*s), trunkM); tr.position.set(x,.7*s,z); tr.castShadow = true;
+  const lf = new THREE.Mesh(new THREE.ConeGeometry(1.3*s,3*s,7), leafM); lf.position.set(x,2.7*s,z); lf.castShadow = true;
+  scene.add(tr, lf);
+}
+
+/* ---------- 物理 ---------- */
+const MAT = {
+  wood:{color:'#c98a4b', density:40, breakAt:Infinity},
+  stone:{color:'#9aa4b0', density:120, breakAt:Infinity},
+  ice:{color:'#bfeaff', density:45, breakAt:7, opacity:.75},
+};
+const START = new THREE.Vector3(0, 1.4, 2), ELEV = 14*Math.PI/180, SHOTS = 4, R_BALL = .35, R_SLIME = .45;
+
+// 小屋ひと部屋：四隅の柱と屋根の板
+function room(list, x, z, y0, k){
+  for (const dx of [-1,1]) for (const dz of [-.8,.8]) list.push([k, x+dx, y0+.8, z+dz, .35, 1.6, .35]);
+  list.push([k==='ice'?'wood':k, x, y0+1.75, z, 2.7, .3, 2.3]);
+}
+const LEVELS = [
+  () => { const b=[]; room(b,0,-28,0,'wood'); b.push(['ice',3.2,.8,-28,1,1.6,1]);
+          return {b, t:[[0,.45,-28],[0,2.35,-28],[3.2,2.05,-28]]}; },
+  () => { const b=[]; room(b,0,-28,0,'stone'); room(b,0,-28,1.9,'ice'); b.push(['wood',-3.5,1,-26,.8,2,.8],['ice',3.5,.6,-30,1.2,1.2,1.2]);
+          return {b, t:[[0,.45,-28],[0,2.35,-28],[0,4.25,-28],[-3.5,2.45,-26],[3.5,1.65,-30]]}; },
+  () => { const b=[]; room(b,-3.2,-27,0,'wood'); room(b,-3.2,-27,1.9,'wood'); room(b,3.2,-27,0,'stone');
+          room(b,0,-33,0,'ice'); room(b,0,-33,1.9,'stone'); room(b,0,-33,3.8,'ice');
+          return {b, t:[[-3.2,.45,-27],[-3.2,2.35,-27],[-3.2,4.25,-27],[3.2,.45,-27],[3.2,2.35,-27],[0,2.35,-33],[0,6.15,-33]]}; },
+];
+
+let world, objs = [], slimes = [], ball = null, removeQ = [], parts = [];
+let state = 'title', level = 0, shots = SHOTS, score = 0, levelScore = 0, phaseT = 0, grace = 0, slow = 0, hitOnce = false, stillT = 0;
+
+function mesh(geo, color, opacity){
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color, transparent:!!opacity, opacity:opacity||1, roughness:.7}));
+  m.castShadow = true; m.receiveShadow = true; scene.add(m); return m;
+}
+function slimeMesh(){
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.SphereGeometry(R_SLIME, 24, 16), new THREE.MeshStandardMaterial({color:'#8a5cf6', roughness:.35}));
+  body.scale.y = .9; body.castShadow = true; g.add(body);
+  for (const ex of [-.15, .15]){
+    const w = new THREE.Mesh(new THREE.SphereGeometry(.12, 12, 8), new THREE.MeshStandardMaterial({color:'#fff'}));
+    w.position.set(ex, .1, .36); g.add(w);
+    const p = new THREE.Mesh(new THREE.SphereGeometry(.06, 10, 6), new THREE.MeshStandardMaterial({color:'#1b2a40'}));
+    p.position.set(ex, .1, .47); g.add(p);
+  }
+  scene.add(g); return g;
+}
+
+function clearLevel(){
+  for (const o of [...objs, ...slimes]) { scene.remove(o.mesh); }
+  if (ball) scene.remove(ball.mesh);
+  objs = []; slimes = []; ball = null; removeQ = [];
+}
+function load(i){
+  clearLevel();
+  level = i; shots = SHOTS; levelScore = 0; grace = 1; slow = 0;
+  world = new CANNON.World({gravity: new CANNON.Vec3(0, -9.82, 0)});
+  world.allowSleep = true; world.broadphase = new CANNON.SAPBroadphase(world); world.solver.iterations = 20;
+  world.defaultContactMaterial.friction = .55; world.defaultContactMaterial.restitution = .05;
+  const g = new CANNON.Body({mass:0, shape:new CANNON.Plane()}); g.quaternion.setFromEuler(-Math.PI/2, 0, 0); world.addBody(g);
+  const L = LEVELS[i]();
+  for (const [k,x,y,z,sx,sy,sz] of L.b){
+    const m = MAT[k];
+    const body = new CANNON.Body({mass:m.density*sx*sy*sz, shape:new CANNON.Box(new CANNON.Vec3(sx/2,sy/2,sz/2)), position:new CANNON.Vec3(x,y,z)});
+    body.sleepSpeedLimit = .15; body.sleepTimeLimit = .4;
+    const o = {body, kind:k, mesh:mesh(new THREE.BoxGeometry(sx,sy,sz), m.color, m.opacity)};
+    if (m.breakAt < Infinity) body.addEventListener('collide', e => { if (grace <= 0 && e.contact.getImpactVelocityAlongNormal() > m.breakAt) kill(o, 100, m.color); });
+    world.addBody(body); body.sleep(); objs.push(o);
+  }
+  for (const [x,y,z] of L.t){
+    const body = new CANNON.Body({mass:3, shape:new CANNON.Sphere(R_SLIME), position:new CANNON.Vec3(x,y,z), angularDamping:.6});
+    body.sleepSpeedLimit = .15;
+    const o = {body, kind:'slime', home:new CANNON.Vec3(x,y,z), mesh:slimeMesh(), wob:Math.random()*6};
+    body.addEventListener('collide', e => { if (grace <= 0 && Math.abs(e.contact.getImpactVelocityAlongNormal()) > 2.2) kill(o, 1000, '#8a5cf6'); });
+    world.addBody(body); body.sleep(); slimes.push(o);
+  }
+  state = 'aim'; pull.frac = 0; pull.yaw = 0; $('retry').hidden = false; hud();
+}
+function kill(o, pts, color){
+  if (o.dead) return; o.dead = true; removeQ.push(o);
+  levelScore += pts; burst(o.body.position, color); hud();
+}
+function burst(p, color){
+  const m = new THREE.MeshStandardMaterial({color, transparent:true});
+  for (let i = 0; i < 14; i++){
+    const s = new THREE.Mesh(new THREE.SphereGeometry(.12, 6, 4), m);
+    s.position.set(p.x, p.y, p.z); scene.add(s);
+    parts.push({s, v:new THREE.Vector3((Math.random()-.5)*6, Math.random()*6+1, (Math.random()-.5)*6), life:1});
+  }
+}
+function hud(){ $('lv').textContent = level+1; $('shots').textContent = shots; $('score').textContent = (score+levelScore).toLocaleString(); }
+
+/* ---------- 投げる ---------- */
+const pull = {active:false, sx:0, sy:0, frac:0, yaw:0};
+const speedOf = f => 12 + f*20;
+function launchVel(){
+  const s = speedOf(pull.frac);
+  return new THREE.Vector3(Math.sin(pull.yaw)*Math.cos(ELEV), Math.sin(ELEV), -Math.cos(pull.yaw)*Math.cos(ELEV)).multiplyScalar(s);
+}
+function ballRest(){ return START.clone().add(new THREE.Vector3(Math.sin(pull.yaw)*-.6*pull.frac, -.3*pull.frac, .9*pull.frac)); }
+const handBall = mesh(new THREE.SphereGeometry(R_BALL, 24, 16), '#e8503a');
+const aimPts = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(40*3), 3)),
+  new THREE.PointsMaterial({color:'#ffffff', size:.22, transparent:true, opacity:.85}));
+scene.add(aimPts);
+
+const cv = renderer.domElement;
+cv.addEventListener('pointerdown', e => { if (state !== 'aim') return; pull.active = true; pull.sx = e.clientX; pull.sy = e.clientY; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => {
+  if (!pull.active) return;
+  const r = cv.getBoundingClientRect();
+  pull.frac = Math.min(1, Math.max(0, (e.clientY - pull.sy) / (r.height * .35)));
+  pull.yaw = Math.max(-1, Math.min(1, -(e.clientX - pull.sx) / (r.width * .5))) * .35;
+});
+cv.addEventListener('pointerup', () => {
+  if (!pull.active) return; pull.active = false;
+  if (pull.frac < .08){ pull.frac = 0; return; }
+  const p = ballRest(), v = launchVel();
+  const body = new CANNON.Body({mass:12, shape:new CANNON.Sphere(R_BALL), position:new CANNON.Vec3(p.x,p.y,p.z), linearDamping:.01, angularDamping:.3});
+  body.velocity.set(v.x, v.y, v.z);
+  body.addEventListener('collide', e => { if (!hitOnce && e.body.mass > 0){ hitOnce = true; slow = .9; } });
+  world.addBody(body);
+  ball = {body, mesh:mesh(new THREE.SphereGeometry(R_BALL, 24, 16), '#e8503a')};
+  shots--; hitOnce = false; phaseT = 0; stillT = 0; state = 'fly'; pull.frac = 0; hud();
+});
+cv.addEventListener('pointercancel', () => { pull.active = false; pull.frac = 0; });
+
+/* ---------- 進行 ---------- */
+const camPos = new THREE.Vector3(0, 3.2, 7), camLook = new THREE.Vector3(0, 1.5, -24), lastDir = new THREE.Vector3(0, 0, -1);
+const tmpP = new THREE.Vector3(), tmpL = new THREE.Vector3();
+
+function update(dt){
+  const scale = slow > 0 ? .3 : 1; slow -= dt;
+  grace -= dt; phaseT += dt;
+  world.step(1/60, dt*scale, 4);
+  for (const o of removeQ){ world.removeBody(o.body); scene.remove(o.mesh); }
+  removeQ = [];
+  for (const s of slimes) if (!s.dead && grace <= 0 && (s.body.position.vsub(s.home).length() > 1.6 || s.body.position.y < -2)) kill(s, 1000, '#8a5cf6');
+  for (const o of [...objs, ...slimes]) if (!o.dead){ o.mesh.position.copy(o.body.position); o.mesh.quaternion.copy(o.body.quaternion); }
+  for (const s of slimes) if (!s.dead){ const w = 1 + Math.sin(performance.now()/250 + s.wob)*.04; s.mesh.scale.set(w, 2-w, w); }
+  for (const p of parts){ p.v.y -= 12*dt; p.s.position.addScaledVector(p.v, dt); p.life -= dt*1.2; p.s.material.opacity = Math.max(0, p.life); if (p.life <= 0) scene.remove(p.s); }
+  parts = parts.filter(p => p.life > 0);
+
+  if (state === 'aim'){
+    handBall.visible = true; handBall.position.copy(ballRest());
+    tmpP.set(0, 3.2, 7); tmpL.set(0, 1.5, -24);
+    // 予想の軌道
+    const arr = aimPts.geometry.attributes.position.array, p = ballRest(), v = launchVel();
+    for (let i = 0; i < 40; i++){ const tt = i*.045; arr[i*3]=p.x+v.x*tt; arr[i*3+1]=Math.max(0, p.y+v.y*tt-4.91*tt*tt); arr[i*3+2]=p.z+v.z*tt; }
+    aimPts.geometry.attributes.position.needsUpdate = true; aimPts.visible = pull.frac > .05;
+  } else { handBall.visible = false; aimPts.visible = false; }
+
+  if (state === 'fly' && ball){
+    ball.mesh.position.copy(ball.body.position); ball.mesh.quaternion.copy(ball.body.quaternion);
+    const v = ball.body.velocity, sp = v.length();
+    if (sp > 2) lastDir.set(v.x, v.y*.3, v.z).normalize();
+    const bp = ball.mesh.position;
+    tmpP.copy(bp).addScaledVector(lastDir, -3.2).add(new THREE.Vector3(0, 1, 0));
+    tmpL.copy(bp).addScaledVector(lastDir, 4);
+    stillT = sp < .6 ? stillT + dt : 0;
+    if (stillT > .8 || phaseT > 6 || bp.y < -5){ state = 'look'; phaseT = 0; }
+  }
+  if (state === 'look'){
+    tmpP.set(6, 7, -18); tmpL.set(0, 1.5, -29);
+    const alive = slimes.filter(s => !s.dead).length;
+    if (phaseT > 1.8 || (alive === 0 && phaseT > 1)){
+      if (ball){ world.removeBody(ball.body); scene.remove(ball.mesh); ball = null; }
+      if (alive === 0) finish(true); else if (shots === 0) finish(false); else state = 'aim';
+    }
+  }
+  const k = state === 'fly' ? 1 - Math.pow(.0005, dt) : 1 - Math.pow(.05, dt);
+  camPos.lerp(tmpP, k); camLook.lerp(tmpL, k);
+  $('cam').style.opacity = state === 'fly' ? 1 : 0;
+}
+
+function finish(win){
+  state = 'result'; $('retry').hidden = true;
+  const last = level === LEVELS.length - 1;
+  if (win){
+    const bonus = shots*500; levelScore += bonus; score += levelScore; hud();
+    $('rt').textContent = last ? 'ぜんぶクリア！' : 'ステージクリア！';
+    $('rm').textContent = `残り${shots}球のボーナス +${bonus}。` + (last ? `合計 ${score.toLocaleString()} 点。` : '');
+    $('rbtn').textContent = last ? '最初から' : 'つぎへ';
+    $('rbtn').onclick = () => { if (last) score = 0; $('result').hidden = true; load(last ? 0 : level+1); };
+  } else {
+    $('rt').textContent = 'ボールがなくなった…';
+    $('rm').textContent = `スライムが${slimes.filter(s=>!s.dead).length}匹のこっています。`;
+    $('rbtn').textContent = 'もういちど';
+    $('rbtn').onclick = () => { $('result').hidden = true; load(level); };
+  }
+  $('result').hidden = false; $('rbtn').focus();
+}
+
+let prev = performance.now();
+function loop(now){
+  const dt = Math.min(.05, (now - prev)/1000); prev = now;
+  if (world && state !== 'title' && state !== 'result') update(dt);
+  else if (world) { for (const o of [...objs, ...slimes]) if (!o.dead){ o.mesh.position.copy(o.body.position); o.mesh.quaternion.copy(o.body.quaternion); } }
+  camera.position.copy(camPos); camera.lookAt(camLook);
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+$('go').disabled = false; $('go').textContent = 'はじめる';
+$('go').addEventListener('click', () => { $('start').hidden = true; score = 0; load(0); });
+$('retry').addEventListener('click', () => { if (state === 'aim' || state === 'fly' || state === 'look') load(level); });
+load(0); state = 'title';
+resize(); requestAnimationFrame(loop);
+</script>
+</body>
+</html>

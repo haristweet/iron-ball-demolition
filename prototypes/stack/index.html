@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>つみあげクレーン</title>
+<meta name="claude:search" content="物理エンジン Matter.js を使った積み上げゲーム。左右に揺れるクレーンから色とりどりのブロックを落とし、崩さずにできるだけ高く積み上げる。夕暮れから星空へと空が変わっていくイラスト風の画面。タワー積み、スタッキングパズルの一種。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 陽気で手ざわりのあるおもちゃ箱、遊び心はあるが落ち着いた仕上げ
+   IDEA: 夕暮れの工事現場、積み木を吊るすおもちゃのクレーン
+   PICTURE: 縦長のゲーム画面そのもの。高く積むほど空が夕焼けから星空に変わる
+   COLOUR and TYPE: 深い藍 #1b2140 を地に、夕焼けの橙 #ff8a4c、鋭い差し色に黄 #ffd23f。M PLUS Rounded 1c
+   LAYOUT: 上に小さなタイトルとスコア、中央に画面いっぱいのゲーム、下に操作ヒント */
+:root{color-scheme:light dark;--bg:light-dark(#f3ead8,#12162c);--ink:light-dark(#1b2140,#f3ead8);--panel:light-dark(#1b2140,#0b0e1e);--acc:#ffd23f;--sun:#ff8a4c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "M PLUS Rounded 1c",system-ui,sans-serif;overflow-x:clip;min-height:100vh;display:flex;flex-direction:column;align-items:center}
+header{width:min(100%,520px);display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:14px 16px 8px;flex-wrap:wrap}
+h1{margin:0;font-size:clamp(24px,5vw,32px);line-height:1.05;font-weight:800}
+.stats{display:flex;gap:16px;font-size:14px}
+.stats b{font-size:20px;font-variant-numeric:tabular-nums}
+.wrap{position:relative;width:min(100% - 16px,480px,calc((100vh - 130px) * 2 / 3));aspect-ratio:2/3;border-radius:18px;overflow:hidden;background:var(--panel);box-shadow:0 18px 40px -18px #0008,0 0 0 4px var(--panel)}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:pointer;display:block}
+.ov{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:#12162ccc;color:#f3ead8;padding:24px}
+.ov[hidden]{display:none}
+.ov h2{margin:0 0 6px;font-size:clamp(28px,7vw,44px);line-height:1.05;font-weight:800;color:var(--acc)}
+.ov p{margin:0 0 18px;max-width:30ch}
+button{font:inherit;font-weight:800;font-size:18px;min-height:48px;padding:0 28px;border:0;border-radius:999px;background:var(--acc);color:#1b2140;cursor:pointer;box-shadow:0 4px 0 #c89a10}
+button:active{transform:translateY(2px);box-shadow:0 2px 0 #c89a10}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.hint{font-size:14px;opacity:.75;padding:10px 16px 18px;text-align:center}
+.big{font-size:clamp(40px,12vw,64px);font-weight:800;line-height:1;margin:6px 0 4px;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<header>
+  <h1>つみあげクレーン</h1>
+  <div class="stats">
+    <span>高さ <b id="h">0.0</b>m</span>
+    <span>個数 <b id="n">0</b></span>
+    <span>ベスト <b id="best">0.0</b>m</span>
+  </div>
+</header>
+<div class="wrap">
+  <canvas id="cv" width="480" height="720" aria-label="ゲーム画面"></canvas>
+  <div class="ov" id="start">
+    <div>
+      <h2>高く、高く。</h2>
+      <p>揺れるクレーンからブロックを落として、土台の上に積み上げよう。ひとつでも下に落としたら終わり。</p>
+      <button id="go">はじめる</button>
+    </div>
+  </div>
+  <div class="ov" id="over" hidden>
+    <div>
+      <h2>くずれた！</h2>
+      <div class="big"><span id="fh">0.0</span>m</div>
+      <p id="fmsg"></p>
+      <button id="again">もういちど</button>
+    </div>
+  </div>
+</div>
+<div class="hint">クリック・タップ・スペースキーで落とす</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+<script>
+{
+const {Engine, Bodies, Composite, Body} = Matter;
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const W = 480, H = 720, GROUND_Y = 640, BASE_W = 220, PX_PER_M = 40;
+const $ = id => document.getElementById(id);
+
+const PALETTE = ['#ff8a4c','#ffd23f','#4cc9a0','#5aa9ff','#ff5d73','#b48cff'];
+// ブロックの種類：作り方と出やすさ
+const SHAPES = [
+  {w:5, make:(x,y)=>Bodies.rectangle(x,y,90,40)},
+  {w:4, make:(x,y)=>Bodies.rectangle(x,y,60,60)},
+  {w:3, make:(x,y)=>Bodies.rectangle(x,y,140,24)},
+  {w:2, make:(x,y)=>Bodies.trapezoid(x,y,100,44,0.4)},
+  {w:2, make:(x,y)=>Bodies.polygon(x,y,3,42)},
+  {w:1, make:(x,y)=>Bodies.polygon(x,y,6,32)},
+  {w:1, make:(x,y)=>Bodies.circle(x,y,26)},
+];
+const totalW = SHAPES.reduce((a,s)=>a+s.w,0);
+const pick = () => { let r = Math.random()*totalW; for (const s of SHAPES){ if((r-=s.w)<0) return s; } return SHAPES[0]; };
+
+let best = 0;
+try { best = +localStorage.getItem('tsumiage-best') || 0; } catch(e){}
+$('best').textContent = best.toFixed(1);
+
+// 星は一度だけ作る
+const stars = Array.from({length:120}, () => ({x:Math.random()*W, y:-Math.random()*4000, r:Math.random()*1.6+.4}));
+
+let engine, blocks, held, heldColor, nextShape, camY, t, lastDrop, state, topY, count, shake;
+
+function reset(){
+  engine = Engine.create({enableSleeping:true});
+  engine.gravity.y = 1;
+  const base = Bodies.rectangle(W/2, GROUND_Y+20, BASE_W, 40, {isStatic:true, friction:1});
+  Composite.add(engine.world, base);
+  blocks = []; camY = 0; t = 0; lastDrop = -1e9; topY = GROUND_Y; count = 0; shake = 0;
+  nextShape = pick(); newHeld();
+  updateHud();
+}
+function newHeld(){ held = nextShape; heldColor = PALETTE[Math.floor(Math.random()*PALETTE.length)]; nextShape = pick(); }
+
+function craneX(){ const amp = 150, speed = 1.1 + Math.min(count,40)*0.035; return W/2 + Math.sin(t*speed)*amp; }
+function holdY(){ return camY + 110; }
+
+function drop(){
+  if (state !== 'play' || t - lastDrop < 0.7) return;
+  const b = held.make(craneX(), holdY());
+  Body.set(b, {friction:0.9, frictionStatic:1.2, restitution:0.02, density:0.002});
+  Body.setAngle(b, 0);
+  b.color = heldColor; b.born = t;
+  Composite.add(engine.world, b);
+  blocks.push(b); count++; lastDrop = t;
+  newHeld(); updateHud();
+}
+
+function updateHud(){
+  const h = Math.max(0,(GROUND_Y - topY)/PX_PER_M);
+  $('h').textContent = h.toFixed(1); $('n').textContent = count;
+}
+
+function gameOver(){
+  state = 'over';
+  const h = Math.max(0,(GROUND_Y - topY)/PX_PER_M);
+  const isBest = h > best;
+  if (isBest){ best = h; try { localStorage.setItem('tsumiage-best', best.toFixed(1)); } catch(e){} }
+  $('best').textContent = best.toFixed(1);
+  $('fh').textContent = h.toFixed(1);
+  $('fmsg').textContent = isBest ? `自己ベスト更新！ ${count}個 積みました。` : `${count}個 積みました。ベストは ${best.toFixed(1)}m。`;
+  $('over').hidden = false; $('again').focus();
+}
+
+function step(dt){
+  t += dt;
+  Engine.update(engine, dt*1000);
+  // 落ち着いたブロックからタワーの頂上を求める
+  let top = GROUND_Y;
+  for (const b of blocks){
+    if (b.position.y > GROUND_Y + 160){ shake = 12; gameOver(); return; }
+    const settled = b.isSleeping || (t - b.born > 0.4 && b.speed < 0.6);
+    if (settled && b.bounds.min.y < top) top = b.bounds.min.y;
+  }
+  topY = top; updateHud();
+  // カメラ：頂上がいつも画面の上から 3 割あたりに来るように
+  const target = Math.min(0, topY - 330);
+  camY += (target - camY) * Math.min(1, dt*2.5);
+}
+
+function skyColor(){
+  // 高く登るほど夕焼けから夜空へ
+  const k = Math.min(1, Math.max(0, -camY/1800));
+  const mix = (a,b) => a.map((v,i)=>Math.round(v+(b[i]-v)*k));
+  const top = mix([255,170,110],[18,22,44]), bot = mix([255,214,160],[40,46,96]);
+  return [`rgb(${top})`,`rgb(${bot})`,k];
+}
+
+function shapePath(b){
+  ctx.beginPath();
+  const v = b.vertices; ctx.moveTo(v[0].x, v[0].y);
+  for (let i=1;i<v.length;i++) ctx.lineTo(v[i].x, v[i].y);
+  ctx.closePath();
+}
+function drawBody(b, color, alpha=1){
+  ctx.globalAlpha = alpha;
+  shapePath(b);
+  ctx.fillStyle = color; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = '#1b2140'; ctx.lineJoin = 'round'; ctx.stroke();
+  // 光のあたる面
+  ctx.save(); shapePath(b); ctx.clip();
+  ctx.fillStyle = 'rgba(255,255,255,.28)';
+  ctx.fillRect(b.bounds.min.x, b.bounds.min.y, b.bounds.max.x-b.bounds.min.x, (b.bounds.max.y-b.bounds.min.y)*0.28);
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+function render(){
+  const [c1,c2,k] = skyColor();
+  const g = ctx.createLinearGradient(0,0,0,H); g.addColorStop(0,c1); g.addColorStop(1,c2);
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+
+  ctx.save();
+  const sx = shake ? (Math.random()-.5)*shake : 0; shake *= 0.9; if (shake < .3) shake = 0;
+  ctx.translate(sx, -camY);
+
+  // 星（高く登ると見えてくる）
+  if (k > 0.05){
+    ctx.fillStyle = `rgba(255,248,220,${k})`;
+    for (const s of stars){ const y = s.y + GROUND_Y - 300; if (y > camY-10 && y < camY+H) { ctx.beginPath(); ctx.arc(s.x, y, s.r, 0, 7); ctx.fill(); } }
+  }
+  // 夕日と丘
+  ctx.fillStyle = 'rgba(255,240,200,.85)'; ctx.beginPath(); ctx.arc(360, GROUND_Y-170, 46, 0, 7); ctx.fill();
+  ctx.fillStyle = '#5b4a8a'; ctx.beginPath(); ctx.moveTo(0,GROUND_Y-40);
+  ctx.quadraticCurveTo(120,GROUND_Y-130,240,GROUND_Y-50); ctx.quadraticCurveTo(360,GROUND_Y-120,W,GROUND_Y-60); ctx.lineTo(W,H+40); ctx.lineTo(0,H+40); ctx.fill();
+  ctx.fillStyle = '#2f2a5a'; ctx.fillRect(0, GROUND_Y+30, W, 200);
+  // 目標ライン（5mごと）
+  ctx.font = '700 13px "M PLUS Rounded 1c",sans-serif'; ctx.textAlign = 'left';
+  for (let m=5; m<=200; m+=5){
+    const y = GROUND_Y - m*PX_PER_M; if (y < camY-20 || y > camY+H) continue;
+    ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.setLineDash([6,8]); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillText(`${m}m`, 8, y-6);
+  }
+  // 土台
+  ctx.fillStyle = '#8a5a3c'; ctx.strokeStyle = '#1b2140'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.roundRect(W/2-BASE_W/2, GROUND_Y, BASE_W, 40, 6); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#ffd23f'; for (let i=0;i<BASE_W;i+=28) ctx.fillRect(W/2-BASE_W/2+i+4, GROUND_Y+8, 14, 6);
+  ctx.fillStyle = '#6d4630'; ctx.fillRect(W/2-12, GROUND_Y+40, 24, 200);
+
+  for (const b of blocks) drawBody(b, b.color);
+
+  // クレーン
+  if (state !== 'over'){
+    const x = craneX(), y = holdY();
+    ctx.strokeStyle = '#1b2140'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(0, camY+28); ctx.lineTo(W, camY+28); ctx.stroke();
+    ctx.fillStyle = '#ffd23f'; ctx.fillRect(x-22, camY+18, 44, 20); ctx.strokeRect(x-22, camY+18, 44, 20);
+    ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, camY+38); ctx.lineTo(x, y-30); ctx.stroke();
+    const ready = t - lastDrop >= 0.7;
+    const ghost = held.make(x, y);
+    drawBody(ghost, heldColor, ready ? 1 : .35);
+    // 落下予想線
+    ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.setLineDash([3,7]); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, y+30); ctx.lineTo(x, topY-4); ctx.stroke(); ctx.setLineDash([]);
+  }
+  ctx.restore();
+
+  // 次のブロック
+  if (state === 'play'){
+    ctx.fillStyle = 'rgba(27,33,64,.55)'; ctx.beginPath(); ctx.roundRect(W-92, H-92, 80, 80, 12); ctx.fill();
+    ctx.fillStyle = '#f3ead8'; ctx.font = '700 12px "M PLUS Rounded 1c",sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('つぎ', W-52, H-76);
+    const p = nextShape.make(0,0); Body.scale(p, .42, .42); Body.setPosition(p, {x:W-52, y:H-44});
+    drawBody(p, '#f3ead8');
+  }
+}
+
+let prev = performance.now(), acc = 0;
+function loop(now){
+  const dt = Math.min(0.1, (now - prev)/1000); prev = now;
+  if (state === 'play'){ acc += dt; while (acc >= 1/60 && state === 'play'){ step(1/60); acc -= 1/60; } }
+  else if (state === 'over'){ Engine.update(engine, 1000/60); }
+  else { t += dt; }
+  render();
+  requestAnimationFrame(loop);
+}
+
+function start(){ reset(); state = 'play'; $('start').hidden = true; $('over').hidden = true; acc = 0; lastDrop = t; }
+$('go').addEventListener('click', start);
+$('again').addEventListener('click', start);
+cv.addEventListener('pointerdown', e => { e.preventDefault(); drop(); });
+addEventListener('keydown', e => {
+  if (e.code === 'Space'){ e.preventDefault(); if (state === 'play') drop(); else if (state === 'over') start(); }
+});
+
+reset(); state = 'title';
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

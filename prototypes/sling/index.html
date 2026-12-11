@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ぶっとばしスリング</title>
+<meta name="claude:search" content="物理エンジン Matter.js を使った、スリングショットで石を飛ばして木・石・氷で組まれた砦を崩すゲーム。ドラッグで引っぱって狙い、砦に隠れたいたずらスライムをすべて倒すとステージクリア。晴れた丘を描いたイラスト風の横長画面。砦崩し、投てき物理パズルのジャンル。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 陽気で手ざわりのある外遊び、仕上げは丁寧に
+   IDEA: 晴れた丘の上の手作りスリングと、積み木の砦
+   PICTURE: 横長のゲーム画面そのもの。空、雲、丘、砦、スライム
+   COLOUR and TYPE: 空色 #7cc6f2 を地に、草の緑 #6dbb4f、差し色は紫のスライム #8a5cf6 と黄 #ffd23f。M PLUS Rounded 1c
+   LAYOUT: 上に小さなタイトルとスコア、中央に横幅いっぱいのゲーム、下に操作ヒント */
+:root{color-scheme:light dark;--bg:light-dark(#eaf5fb,#10182a);--ink:light-dark(#1b2a40,#eaf5fb);--panel:#1b2a40;--acc:#ffd23f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "M PLUS Rounded 1c",system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column;align-items:center}
+header{width:min(100% - 16px,1000px);display:flex;align-items:baseline;justify-content:space-between;gap:8px 16px;padding:14px 4px 8px;flex-wrap:wrap}
+h1{margin:0;font-size:clamp(24px,4vw,32px);line-height:1.05;font-weight:800}
+.stats{display:flex;gap:16px;font-size:14px;flex-wrap:wrap}
+.stats b{font-size:20px;font-variant-numeric:tabular-nums}
+.wrap{position:relative;width:min(100% - 16px,1000px,calc((100vh - 120px) * 16 / 9));aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:#7cc6f2;box-shadow:0 18px 40px -18px #0008,0 0 0 4px var(--panel)}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}
+canvas:active{cursor:grabbing}
+.ov{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:#1b2a40cc;color:#eaf5fb;padding:16px}
+.ov[hidden]{display:none}
+.ov h2{margin:0 0 6px;font-size:clamp(26px,5vw,44px);line-height:1.05;font-weight:800;color:var(--acc)}
+.ov p{margin:0 auto 16px;max-width:34ch}
+.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+button{font:inherit;font-weight:800;font-size:17px;min-height:46px;padding:0 24px;border:0;border-radius:999px;background:var(--acc);color:#1b2a40;cursor:pointer;box-shadow:0 4px 0 #c89a10}
+button.sub{background:#eaf5fb;box-shadow:0 4px 0 #9fb3c6}
+button:active{transform:translateY(2px)}
+button:focus-visible{outline:3px solid #8a5cf6;outline-offset:3px}
+.hint{font-size:14px;opacity:.75;padding:10px 16px 18px;text-align:center}
+.tool{position:absolute;top:10px;right:10px;min-height:40px;font-size:14px;padding:0 16px;background:#ffffffd9;box-shadow:0 3px 0 #9fb3c6}
+</style>
+</head>
+<body>
+<header>
+  <h1>ぶっとばしスリング</h1>
+  <div class="stats">
+    <span>ステージ <b id="lv">1</b>/<span id="lvmax">3</span></span>
+    <span>残り <b id="shots">4</b>発</span>
+    <span>スコア <b id="score">0</b></span>
+  </div>
+</header>
+<div class="wrap">
+  <canvas id="cv" width="960" height="540" aria-label="ゲーム画面"></canvas>
+  <button class="tool" id="retry" hidden>やりなおす</button>
+  <div class="ov" id="start">
+    <div>
+      <h2>砦をぶっとばせ！</h2>
+      <p>石を引っぱって離すと飛んでいきます。砦にかくれたスライムをぜんぶ倒そう。氷は強く当てると割れます。</p>
+      <button id="go">はじめる</button>
+    </div>
+  </div>
+  <div class="ov" id="result" hidden>
+    <div>
+      <h2 id="rt"></h2>
+      <p id="rm"></p>
+      <div class="row"><button id="rbtn"></button><button class="sub" id="rsub" hidden>もういちど</button></div>
+    </div>
+  </div>
+</div>
+<div class="hint">画面のどこでもドラッグして引っぱり、離して発射</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+<script>
+{
+const {Engine, Bodies, Composite, Body, Events, Vector} = Matter;
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+const W = 960, H = 540, GROUND = 500, ANCHOR = {x:170, y:390}, MAXPULL = 110, POWER = 0.19, SHOTS = 4;
+
+// ステージ：b=ブロック [種類,x,y,幅,高さ]、t=スライム [x,y]
+const LEVELS = [
+  { b:[['wood',640,450,20,100],['wood',720,450,20,100],['wood',680,390,150,20],['ice',820,460,40,80],['wood',820,410,70,20]],
+    t:[[680,482],[680,362],[820,382]] },
+  { b:[['stone',600,470,30,60],['stone',760,470,30,60],['wood',680,430,210,20],['ice',620,380,20,80],['ice',740,380,20,80],
+       ['wood',680,330,170,20],['wood',680,300,40,40],['wood',870,450,30,100],['wood',870,390,80,20]],
+    t:[[680,482],[680,402],[680,262],[870,362]] },
+  { b:[['ground',820,440,240,120],['stone',740,340,20,80],['stone',900,340,20,80],['wood',820,290,200,20],
+       ['ice',770,240,20,80],['ice',870,240,20,80],['stone',820,190,140,20],['wood',570,450,30,100],['ice',570,390,90,20]],
+    t:[[780,362],[860,362],[820,262],[570,362]] },
+];
+$('lvmax').textContent = LEVELS.length;
+
+const MAT = {
+  wood:{fill:'#c98a4b', line:'#7a4a22', density:0.0012, friction:0.8},
+  stone:{fill:'#9aa4b0', line:'#4e5866', density:0.004, friction:0.9},
+  ice:{fill:'rgba(190,235,255,.75)', line:'#5aa9d6', density:0.0009, friction:0.2},
+};
+
+let engine, level = 0, score = 0, levelScore = 0, shots, state = 'title', stone = null, flying = null, flyT = 0, grace = 0;
+let targets = [], blocks = [], parts = [], drag = null, pulled = {...ANCHOR}, t = 0;
+const clouds = Array.from({length:6}, (_,i) => ({x:i*190+40, y:40+Math.random()*90, s:.7+Math.random()*.6}));
+
+function load(i){
+  level = i; shots = SHOTS; levelScore = 0; parts = []; flying = null; grace = 1.2;
+  engine = Engine.create({enableSleeping:true});
+  const floor = Bodies.rectangle(W/2+300, GROUND+40, W+800, 80, {isStatic:true, friction:1});
+  Composite.add(engine.world, floor);
+  const L = LEVELS[i];
+  blocks = L.b.map(([k,x,y,w,h]) => {
+    const b = k === 'ground' ? Bodies.rectangle(x,y,w,h,{isStatic:true, friction:1})
+      : Bodies.rectangle(x,y,w,h,{density:MAT[k].density, friction:MAT[k].friction, restitution:.05});
+    b.kind = k; return b;
+  });
+  targets = L.t.map(([x,y]) => { const b = Bodies.circle(x,y,18,{density:.001, friction:.6, restitution:.1}); b.kind='slime'; b.blink=Math.random()*3; return b; });
+  Composite.add(engine.world, [...blocks, ...targets]);
+  Events.on(engine, 'collisionStart', onHit);
+  state = 'aim'; pulled = {...ANCHOR};
+  $('retry').hidden = false; hud();
+}
+
+function burst(x,y,color,n=14){
+  for (let i=0;i<n;i++){ const a=Math.random()*6.28, s=1+Math.random()*4; parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-2,life:1,color}); }
+}
+function kill(b, pts, color){
+  if (b.dead) return; b.dead = true;
+  Composite.remove(engine.world, b);
+  burst(b.position.x, b.position.y, color);
+  levelScore += pts; hud();
+}
+function onHit(e){
+  if (grace > 0) return;
+  for (const p of e.pairs){
+    const {bodyA:a, bodyB:b} = p;
+    const rel = Vector.magnitude(Vector.sub(a.velocity, b.velocity));
+    for (const [me,other] of [[a,b],[b,a]]){
+      if (me.kind === 'slime' && rel > 3.2) kill(me, 1000, '#8a5cf6');
+      if (me.kind === 'ice' && rel > 5 && other.kind !== 'ice') kill(me, 100, '#bfeaff');
+    }
+  }
+}
+
+function hud(){
+  $('lv').textContent = level+1; $('shots').textContent = shots;
+  $('score').textContent = (score + levelScore).toLocaleString();
+}
+
+function toWorld(e){ const r = cv.getBoundingClientRect(); return {x:(e.clientX-r.left)*W/r.width, y:(e.clientY-r.top)*H/r.height}; }
+function pullFrom(p){
+  const d = Vector.sub(p, drag), m = Vector.magnitude(d);
+  const c = m > MAXPULL ? Vector.mult(d, MAXPULL/m) : d;
+  return Vector.add(ANCHOR, c);
+}
+cv.addEventListener('pointerdown', e => {
+  if (state !== 'aim') return;
+  drag = toWorld(e); cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointermove', e => { if (drag) pulled = pullFrom(toWorld(e)); });
+cv.addEventListener('pointerup', e => {
+  if (!drag) return; drag = null;
+  const v = Vector.mult(Vector.sub(ANCHOR, pulled), POWER);
+  if (Vector.magnitude(v) < 3){ pulled = {...ANCHOR}; return; }
+  const s = Bodies.circle(pulled.x, pulled.y, 16, {density:.005, frictionAir:0, friction:.6, restitution:.25});
+  s.kind = 'stone';
+  Composite.add(engine.world, s); Body.setVelocity(s, v);
+  flying = s; flyT = 0; shots--; state = 'fly'; pulled = {...ANCHOR}; hud();
+});
+cv.addEventListener('pointercancel', () => { drag = null; pulled = {...ANCHOR}; });
+
+function settled(){
+  return Composite.allBodies(engine.world).every(b => b.isStatic || b.isSleeping || b.speed < 0.2 || b.position.y > H+100);
+}
+
+function step(dt){
+  t += dt; grace -= dt;
+  Engine.update(engine, 1000/60);
+  // 画面外に落ちたスライムも倒したことにする
+  for (const b of targets) if (!b.dead && (b.position.y > H+40 || b.position.x > W+80 || b.position.x < -80)) kill(b, 1000, '#8a5cf6');
+  for (const p of parts){ p.x+=p.vx; p.y+=p.vy; p.vy+=.25; p.life-=dt*1.4; }
+  parts = parts.filter(p => p.life > 0);
+  if (state === 'fly'){
+    flyT += dt;
+    if (flying && (flying.position.x > W+200 || flying.position.x < -100)){ Composite.remove(engine.world, flying); flying = null; }
+    const alive = targets.filter(b=>!b.dead).length;
+    if ((flyT > 1.5 && settled()) || flyT > 8){
+      if (alive === 0) finish(true);
+      else if (shots === 0) finish(false);
+      else state = 'aim';
+    } else if (alive === 0 && flyT > 1) finish(true);
+  }
+}
+
+function finish(win){
+  state = 'result'; $('retry').hidden = true;
+  if (win){
+    const bonus = shots * 500; levelScore += bonus; score += levelScore; hud();
+    const last = level === LEVELS.length-1;
+    $('rt').textContent = last ? 'ぜんぶクリア！' : 'ステージクリア！';
+    $('rm').textContent = `残り${shots}発のボーナス +${bonus}。` + (last ? `合計スコア ${score.toLocaleString()}。` : '');
+    $('rbtn').textContent = last ? '最初から' : 'つぎのステージ';
+    $('rbtn').onclick = () => { if (last) score = 0; $('result').hidden = true; load(last ? 0 : level+1); };
+    $('rsub').hidden = true;
+  } else {
+    $('rt').textContent = '石がなくなった…';
+    $('rm').textContent = `スライムが${targets.filter(b=>!b.dead).length}匹のこっています。`;
+    $('rbtn').textContent = 'もういちど';
+    $('rbtn').onclick = () => { $('result').hidden = true; load(level); };
+    $('rsub').hidden = true;
+  }
+  $('result').hidden = false; $('rbtn').focus();
+}
+
+/* ---------- 描画 ---------- */
+function poly(b){ const v=b.vertices; ctx.beginPath(); ctx.moveTo(v[0].x,v[0].y); for(let i=1;i<v.length;i++) ctx.lineTo(v[i].x,v[i].y); ctx.closePath(); }
+function drawBlock(b){
+  if (b.kind === 'ground'){
+    poly(b); ctx.fillStyle='#8b6a4a'; ctx.fill(); ctx.strokeStyle='#4e3a28'; ctx.lineWidth=3; ctx.stroke();
+    ctx.fillStyle='#6dbb4f'; ctx.fillRect(b.bounds.min.x, b.bounds.min.y, b.bounds.max.x-b.bounds.min.x, 10); return;
+  }
+  const m = MAT[b.kind];
+  poly(b); ctx.fillStyle = m.fill; ctx.fill();
+  ctx.save(); poly(b); ctx.clip();
+  ctx.translate(b.position.x, b.position.y); ctx.rotate(b.angle);
+  if (b.kind === 'wood'){ ctx.strokeStyle='rgba(122,74,34,.45)'; ctx.lineWidth=2; for(let i=-60;i<=60;i+=9){ ctx.beginPath(); ctx.moveTo(-90,i); ctx.lineTo(90,i+3); ctx.stroke(); } }
+  if (b.kind === 'stone'){ ctx.fillStyle='rgba(60,70,82,.35)'; for(let i=0;i<8;i++){ ctx.beginPath(); ctx.arc(((i*37)%60)-30,((i*23)%60)-30,2.5,0,7); ctx.fill(); } }
+  if (b.kind === 'ice'){ ctx.strokeStyle='rgba(255,255,255,.9)'; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(-30,-40); ctx.lineTo(30,20); ctx.stroke(); }
+  ctx.restore();
+  poly(b); ctx.strokeStyle = m.line; ctx.lineWidth = 3; ctx.lineJoin='round'; ctx.stroke();
+}
+function drawSlime(b){
+  const {x,y} = b.position, r = 18, sq = 1 + Math.sin(t*4 + b.blink)*.05;
+  ctx.save(); ctx.translate(x,y); ctx.rotate(b.angle*.3);
+  ctx.fillStyle='#8a5cf6'; ctx.strokeStyle='#3e2380'; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.ellipse(0,2,r*sq,(r-1)/sq,0,0,7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle='rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(-6,-7,6,3,-.5,0,7); ctx.fill();
+  // 目は石のほうを見る
+  const look = Vector.normalise(Vector.sub(flying ? flying.position : pulled, b.position));
+  const blink = ((t + b.blink) % 3.2) < .12;
+  for (const ex of [-6,6]){
+    ctx.fillStyle='#fff'; ctx.beginPath(); ctx.ellipse(ex,-1,5,blink?1:6,0,0,7); ctx.fill();
+    if (!blink){ ctx.fillStyle='#1b2a40'; ctx.beginPath(); ctx.arc(ex+look.x*2.2,-1+look.y*2.5,2.6,0,7); ctx.fill(); }
+  }
+  ctx.strokeStyle='#3e2380'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,8,4,.2,Math.PI-.2); ctx.stroke();
+  ctx.restore();
+}
+function drawStone(x,y){
+  ctx.fillStyle='#6b7280'; ctx.strokeStyle='#2f3440'; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.arc(x,y,16,0,7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle='rgba(255,255,255,.3)'; ctx.beginPath(); ctx.arc(x-5,y-6,5,0,7); ctx.fill();
+}
+function cloud(x,y,s){ ctx.beginPath(); for (const [dx,dy,r] of [[0,0,26],[26,-12,30],[56,0,24],[28,8,26]]) { ctx.moveTo(x+dx*s+r*s,y+dy*s); ctx.arc(x+dx*s,y+dy*s,r*s,0,7); } ctx.fill(); }
+
+function render(){
+  const g = ctx.createLinearGradient(0,0,0,H); g.addColorStop(0,'#5fb4ee'); g.addColorStop(1,'#cdeeff');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='rgba(255,255,255,.9)';
+  for (const c of clouds){ c.x -= .15*c.s; if (c.x < -120) c.x = W+40; cloud(c.x,c.y,c.s); }
+  ctx.fillStyle='#9fd27e'; ctx.beginPath(); ctx.moveTo(0,GROUND-70); ctx.quadraticCurveTo(260,GROUND-170,520,GROUND-60); ctx.quadraticCurveTo(760,GROUND-150,W,GROUND-50); ctx.lineTo(W,H); ctx.lineTo(0,H); ctx.fill();
+  ctx.fillStyle='#6dbb4f'; ctx.fillRect(0,GROUND,W,14); ctx.fillStyle='#8b6a4a'; ctx.fillRect(0,GROUND+14,W,H);
+
+  if (!engine) return;
+  // スリング（奥の柱）
+  ctx.lineCap='round'; ctx.strokeStyle='#7a4a22'; ctx.lineWidth=12;
+  ctx.beginPath(); ctx.moveTo(ANCHOR.x, GROUND); ctx.lineTo(ANCHOR.x, ANCHOR.y+40); ctx.lineTo(ANCHOR.x+16, ANCHOR.y-6); ctx.stroke();
+  const ready = state === 'aim';
+  if (ready){ ctx.strokeStyle='#3b2a1a'; ctx.lineWidth=5; ctx.beginPath(); ctx.moveTo(ANCHOR.x+16,ANCHOR.y-6); ctx.lineTo(pulled.x,pulled.y); ctx.stroke(); }
+
+  for (const b of blocks) if (!b.dead) drawBlock(b);
+  for (const b of targets) if (!b.dead) drawSlime(b);
+  if (flying) drawStone(flying.position.x, flying.position.y);
+
+  // 狙いの点線
+  if (ready && drag){
+    let p = {...pulled}, v = Vector.mult(Vector.sub(ANCHOR, pulled), POWER);
+    ctx.fillStyle='rgba(255,255,255,.85)';
+    for (let i=1;i<=60;i++){ p = Vector.add(p,v); v = {x:v.x, y:v.y+0.278}; if (i%3===0){ ctx.beginPath(); ctx.arc(p.x,p.y,Math.max(1.5,4-i/20),0,7); ctx.fill(); } if (p.y>GROUND) break; }
+  }
+  if (ready) drawStone(pulled.x, pulled.y);
+  // スリング（手前の柱とゴム）
+  ctx.strokeStyle='#8f5a2c'; ctx.lineWidth=12;
+  ctx.beginPath(); ctx.moveTo(ANCHOR.x, ANCHOR.y+40); ctx.lineTo(ANCHOR.x-16, ANCHOR.y-6); ctx.stroke();
+  if (ready){ ctx.strokeStyle='#3b2a1a'; ctx.lineWidth=5; ctx.beginPath(); ctx.moveTo(ANCHOR.x-16,ANCHOR.y-6); ctx.lineTo(pulled.x,pulled.y); ctx.stroke(); }
+  // 残りの石
+  for (let i=0;i<shots-(ready?1:0);i++) drawStone(ANCHOR.x-50-i*38, GROUND-16);
+
+  for (const p of parts){ ctx.globalAlpha=Math.max(0,p.life); ctx.fillStyle=p.color; ctx.beginPath(); ctx.arc(p.x,p.y,4,0,7); ctx.fill(); }
+  ctx.globalAlpha=1;
+}
+
+let prev = performance.now(), acc = 0;
+function loop(now){
+  const dt = Math.min(.1,(now-prev)/1000); prev = now;
+  if (engine && state !== 'title'){ acc += dt; while (acc >= 1/60){ step(1/60); acc -= 1/60; } } else t += dt;
+  render(); requestAnimationFrame(loop);
+}
+$('go').addEventListener('click', () => { $('start').hidden = true; score = 0; load(0); });
+$('retry').addEventListener('click', () => { if (state === 'aim' || state === 'fly') load(level); });
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
