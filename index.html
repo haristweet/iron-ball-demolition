@@ -31,7 +31,7 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:var(--fs-m)/1.5 var(--body);overflow-x:clip;display:flex;flex-direction:column;align-items:center;gap:var(--s2);padding-block:var(--s3)}
 h1{margin:0;font:700 var(--fs-l)/1.2 var(--head)}
-.wrap{position:relative;width:min(100% - var(--s3),440px,calc((100vh - 96px) * 9 / 16));aspect-ratio:9/16;border-radius:var(--r1);overflow:hidden;background:#c9b9a8;box-shadow:0 var(--s3) var(--s5) calc(var(--s3) * -1) #000a,0 0 0 var(--s1) var(--steel)}
+.wrap{position:relative;width:min(100% - var(--s3),calc((100vh - 96px) * 9 / 16));aspect-ratio:9/16;border-radius:var(--r1);overflow:hidden;background:#c9b9a8;box-shadow:0 var(--s3) var(--s5) calc(var(--s3) * -1) #000a,0 0 0 var(--s1) var(--steel)}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block;outline:none}
 
 /* 鉄板とリベット */
@@ -118,7 +118,8 @@ button:hover{filter:brightness(1.08)}
 button:active{transform:translateY(var(--s1));box-shadow:inset 0 2px 0 rgba(255,255,255,.3),0 0 0 var(--haz-dark)}
 button:disabled{opacity:.6;cursor:wait}
 button:focus-visible{outline:3px solid var(--chalk);outline-offset:var(--s1)}
-.hint{font-size:var(--fs-xs);color:color-mix(in srgb,var(--ink) 70%,transparent);text-align:center;max-width:440px;padding-inline:var(--s3)}
+.wrap>:not(canvas){zoom:var(--z,1)}
+.hint{font-size:var(--fs-xs);color:color-mix(in srgb,var(--ink) 70%,transparent);text-align:center;max-width:min(100% - var(--s3),calc((100vh - 96px) * 9 / 16));padding-inline:var(--s3)}
 @media (max-width:380px){.cell{min-width:var(--s5);padding-inline:var(--s1)}.cell .num{font-size:var(--fs-l)}.gauge{width:var(--s6);height:var(--s6)}.pct{font-size:var(--fs-xl)}.goalv{font-size:var(--fs-m)}.hud .panel{padding-inline:var(--s2)}}
 @media (prefers-reduced-motion:reduce){.banner,.lamp.armed,.lamp.fuse{animation:none}.bar i,.pct{transition:none}}
 </style>
@@ -292,7 +293,7 @@ const sun = new THREE.DirectionalLight('#fff', 2.4);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005;
 scene.add(sun, sun.target);
 const flash = new THREE.PointLight('#ffb060', 0, 40, 1.6); scene.add(flash);
-function resize(){ const w = wrap.clientWidth, h = wrap.clientHeight; renderer.setSize(w, h, false); camera.aspect = w/h; camera.updateProjectionMatrix(); if (typeof GFX !== 'undefined' && GFX.composer) GFX.composer.setSize(w, h); }
+function resize(){ const w = wrap.clientWidth, h = wrap.clientHeight; wrap.style.setProperty('--z', Math.max(1, w/440).toFixed(3)); renderer.setSize(w, h, false); camera.aspect = w/h; camera.updateProjectionMatrix(); if (typeof GFX !== 'undefined' && GFX.composer) GFX.composer.setSize(w, h); }
 new ResizeObserver(resize).observe(wrap);
 
 /* ---------- 高画質（Gキー／右のボタン／?gfx=0 で従来の絵に戻せる） ---------- */
