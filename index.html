@@ -188,7 +188,7 @@ button:focus-visible{outline:3px solid var(--chalk);outline-offset:var(--s1)}
     </div></div>
   </div>
 </div>
-<div class="hint">ねらいは前回の位置から調整できます。風はボールを流します（予想線には入っていません）</div>
+<div class="hint">ねらいは前回の位置から調整できます。予想線は黄色が飛んでいる間、赤が壁に当たったあと（輪が当たる場所）。風も入っています</div>
 
 <script type="module">
 let THREE, RAPIER;
@@ -702,9 +702,15 @@ function vel(){ const e = elev(); return new THREE.Vector3(Math.sin(aim.yaw)*Mat
 const ironMat = new THREE.MeshStandardMaterial({color:'#3a3f47', metalness:.85, roughness:.35});
 const ballGeo = new THREE.SphereGeometry(R, 32, 20);
 const hand = new THREE.Mesh(ballGeo, ironMat); hand.castShadow = true; scene.add(hand);
-const pts = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(60*3), 3)),
-  new THREE.PointsMaterial({color:'#ffc828', size:.3}));
+const PRED_N = 60, PRE_COL = new THREE.Color('#ffc828'), POST_COL = new THREE.Color('#ff5a4a').multiplyScalar(.7);
+const pts = new THREE.Points(new THREE.BufferGeometry()
+  .setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(PRED_N*3), 3))
+  .setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(PRED_N*3), 3)),
+  new THREE.PointsMaterial({vertexColors:true, size:.3}));
 pts.frustumCulled = false; scene.add(pts);
+/* 当たる場所の輪（色だけに頼らず、形でも伝える） */
+const hitRing = new THREE.Mesh(new THREE.RingGeometry(.55, .75, 32), new THREE.MeshBasicMaterial({color:'#ff5a4a', transparent:true, opacity:.9, depthTest:false}));
+hitRing.renderOrder = 10; hitRing.visible = false; scene.add(hitRing);
 
 const cv = renderer.domElement;
 cv.addEventListener('pointerdown', e => {
@@ -772,14 +778,22 @@ function update(dt, time){
     hand.visible = true;
     hand.position.copy(START).add(V.set(-Math.sin(aim.yaw)*.5, -.25*aim.pull, .6*aim.pull));
     const a = pts.geometry.attributes.position.array, v = vel();
-    for (let i = 0; i < 60; i++){ const t = i*.035*(9.81/G)**.5; a[i*3] = START.x + v.x*t; a[i*3+1] = Math.max(0, START.y + v.y*t - G/2*t*t); a[i*3+2] = Math.max(B.front, START.z + v.z*t); }
-    pts.geometry.attributes.position.needsUpdate = true; pts.visible = true;
+    const col = pts.geometry.attributes.color.array; let hit = -1;
+    for (let i = 0; i < PRED_N; i++){
+      const t = i*.035*(9.81/G)**.5, x = START.x + v.x*t + WIND/2*t*t, y = Math.max(0, START.y + v.y*t - G/2*t*t), z = START.z + v.z*t;
+      /* 当たりの判定は飛んでいる最中（update の firstHit）と同じ条件 */
+      if (hit < 0 && z < B.front + R + .3 && y < B.H + 1 && x > B.minX - 1 && x < B.maxX + 1) hit = i;
+      a[i*3] = x; a[i*3+1] = y; a[i*3+2] = Math.max(B.front, z);
+      const c = hit >= 0 && i >= hit ? POST_COL : PRE_COL; col[i*3] = c.r; col[i*3+1] = c.g; col[i*3+2] = c.b;
+    }
+    pts.geometry.attributes.position.needsUpdate = true; pts.geometry.attributes.color.needsUpdate = true; pts.visible = true;
+    hitRing.visible = hit >= 0; if (hit >= 0) hitRing.position.set(a[hit*3], a[hit*3+1], B.front + .05);
     tP.set(0, 2.6, 7); tL.set(0, aimLookY(), CZ);
     const yd = Math.round(aim.yaw*180/Math.PI);
     $('adeg').textContent = `${Math.round(aim.pull*45)}°`;
     $('ayaw').textContent = yd === 0 ? '0°' : `${yd < 0 ? '左' : '右'}${Math.abs(yd)}°`;
     $('aneedle').setAttribute('transform', `rotate(${yd*4} 24 24)`);
-  } else { hand.visible = false; pts.visible = false; }
+  } else { hand.visible = false; pts.visible = false; hitRing.visible = false; }
 
   if (state === 'fly'){
     const v = ball.body.linvel(), sp = Math.hypot(v.x, v.y, v.z), t = ball.body.translation();
