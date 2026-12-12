@@ -616,7 +616,7 @@ function buildStage(){
   if (wx){ wxMat.color.set(wx.color); wxMat.size = wx.size; const a = wxGeo.attributes.position.array; for (let i = 0; i < WX_N; i++){ a[i*3] = rr(-25, 25); a[i*3+1] = rr(0, 32); a[i*3+2] = rr(CZ - 20, 10); } wxGeo.attributes.position.needsUpdate = true; }
   G = theme.g || 9.81; SPEED = 30*Math.sqrt(G/9.81); soundWorld();
   WIND = theme.wind ? Math.round(rr(-theme.wind, theme.wind)*10)/10 : 0;
-  goal = Math.min(92, 68 + (stage - 1)*2);
+  goal = Math.min(88, 68 + (stage - 1)*2);
 
   // ビル
   B = genBuilding(stage);
@@ -952,7 +952,7 @@ function judge(){
     streak++; hud();
     $('rt').textContent = '1撃解体！';
     setBig(streak);
-    $('rm').textContent = `次はステージ ${stage + 1}。目標は ${Math.min(92, goal + 2)}% に上がります。`;
+    $('rm').textContent = `次はステージ ${stage + 1}。目標は ${Math.min(88, goal + 2)}% に上がります。`;
     $('rbtn2').hidden = true;
     $('rbtn').textContent = 'つぎのビルへ';
     $('rbtn').onclick = () => { $('result').hidden = true; stage++; buildStage(); };
