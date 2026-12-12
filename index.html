@@ -118,7 +118,17 @@ button:hover{filter:brightness(1.08)}
 button:active{transform:translateY(var(--s1));box-shadow:inset 0 2px 0 rgba(255,255,255,.3),0 0 0 var(--haz-dark)}
 button:disabled{opacity:.6;cursor:wait}
 button:focus-visible{outline:3px solid var(--chalk);outline-offset:var(--s1)}
-.wrap>:not(canvas){zoom:var(--z,1)}
+.wrap>:not(canvas):not(.badges){zoom:var(--z,1)}
+.plan{position:absolute;left:var(--s2);right:var(--s2);bottom:72px;display:flex;align-items:center;gap:var(--s3);padding:var(--s2) var(--s3);border-radius:var(--r0)}
+.plan[hidden]{display:none}
+.chips{flex:1;display:flex;flex-wrap:wrap;gap:var(--s2)}
+.chip{min-height:40px;width:40px;padding:0;font-size:var(--fs-l);background:var(--plate);color:var(--chalk);box-shadow:inset 0 0 0 2px var(--dim)}
+.chip.sel{box-shadow:inset 0 0 0 3px var(--haz);color:var(--haz)}
+.chip:disabled{opacity:.4;cursor:default}
+.badges{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.badge{position:absolute;display:grid;place-items:center;width:calc(24px*var(--z,1));height:calc(24px*var(--z,1));margin:calc(-12px*var(--z,1)) 0 0 calc(-12px*var(--z,1));border-radius:50%;background:var(--red);color:#fff;font:700 calc(14px*var(--z,1))/1 var(--body);box-shadow:0 0 0 2px #fff}
+.badge.sel{background:var(--haz);color:#141518}
+button.sub[hidden]{display:none}
 button.sub{background:transparent;color:var(--chalk);box-shadow:inset 0 0 0 2px var(--dim);min-height:40px;height:40px;margin-top:var(--s2);display:flex;align-items:center;justify-content:center;padding:0 var(--s4)}
 button.sub:hover{background:rgba(217,210,195,.12)}button.sub[hidden]{display:none}
 .dbg{position:fixed;left:var(--s2);top:var(--s2);z-index:50;width:240px;padding:var(--s2) var(--s3);background:rgba(10,10,12,.88);color:#d9d2c3;font:12px/1.5 ui-monospace,Menlo,monospace;border-radius:var(--r0);box-shadow:0 0 0 1px #ffc82866}
@@ -176,19 +186,23 @@ button.sub:hover{background:rgba(217,210,195,.12)}button.sub[hidden]{display:non
     </svg>
     <div><span class="num" id="ayaw" style="font-size:var(--fs-l);color:var(--chalk)">まっすぐ</span><small>向き</small></div>
   </div>
+  <div class="plan steel rivets" id="plan" hidden><div class="chips" id="chips" role="group" aria-label="爆発する順番"></div><button id="fire" disabled>起爆</button></div>
+  <div class="badges" id="badges" aria-hidden="true"></div>
   <div class="next"><span class="steel" id="next">赤い爆弾をねらって投げよう</span></div>
   <div class="banner steel rivets" id="banner" hidden><small id="bn1"></small><strong id="bn2"></strong><span id="bn3"></span></div>
   <div class="ov" id="start">
     <div class="card steel rivets"><div class="in">
       <h2>1発で こわせ</h2>
-      <p class="lead" id="smsg">鉄球は1棟に1発だけ。赤く光る起爆装置に当てれば、下の階から爆破されて崩れます。目標をこえたら次のビルへ。</p>
+      <p class="lead" id="smsg">A：鉄球は1棟に1発だけ。赤く光る起爆装置に当てれば、下の階から爆破されて崩れます。目標をこえたら次のビルへ。</p>
       <div class="keys plate">
         <span><b>ドラッグ</b>　左右で向き、下に引くほど高く</span>
         <span><b>離す</b>　投げる</span>
         <span><b>キーボード</b>　矢印でねらい、スペースで投げる</span>
       </div>
       <p id="bestline"></p>
+      <p class="lead" id="smsgb">B：ビルのブロックをタップして爆弾をしかけ、爆発の順番を決めて、目標の解体率をめざします。</p>
       <button id="go" disabled>読み込み中…</button>
+      <button id="gob" disabled>読み込み中…</button>
     </div></div>
   </div>
   <div class="ov" id="result" hidden>
@@ -199,6 +213,7 @@ button.sub:hover{background:rgba(217,210,195,.12)}button.sub[hidden]{display:non
       <p class="lead" id="rm"></p>
       <button id="rbtn"></button>
       <button id="rbtn2" class="sub" hidden></button>
+      <button id="rbtn3" class="sub" hidden>タイトルへ</button>
     </div></div>
   </div>
 </div>
@@ -502,7 +517,7 @@ let CZ = -22;
 const FINE = st => Math.min(1, .75 + Math.max(0, st - 3)*.0625);
 function genBuilding(stage){
   const style = pick(STYLES); let shape = pick(Object.keys(SHAPE_NAMES).filter(k => k !== 'sky'));
-  if (stage >= 3 && rnd() < .25) shape = 'sky'; /* 荒いブロックの超高層。ステージ3から、4回に1回ほど */
+  if (stage >= 3 && rnd() < .25 && MODE !== 'B') shape = 'sky'; /* 荒いブロックの超高層。ステージ3から、4回に1回ほど */
   const winKey = style.win || pick(['grid','ribbon','sparse','checker','grid','none']);
   for (let attempt = 0; attempt < 8; attempt++){
     /* 序盤はブロックを細かく（ステージ3で0.75倍、7で元の大きさ）。部品が多すぎるときは、細かさの次に粗くして作り直す */
@@ -584,6 +599,7 @@ const COL = {hot:new THREE.Color('#ff4a2a'), spark:new THREE.Color('#ffe066')};
 
 /* ---------- ステージ ---------- */
 let world, B, theme, parts = [], N = 0, ball = null, destroyed = 0, stage = 1, streak = 0, goal = 70, runSeed = 1;
+let MODE = 'A', bombs = [], bombMax = 3, selChip = -1, lastPlan = null, retryPlan = null, badgeEls = [], partBy = {};
 let state = 'title', phaseT = 0, slow = 0, shake = 0, firstHit = false, stillT = 0, clock = 0;
 let charges = [], slices = [], armed = true, fuseEnd = 0, events = [], lastEvent = 0, G = 9.81, SPEED = 30, WIND = 0, dust = [];
 
@@ -616,7 +632,7 @@ function buildStage(){
   if (wx){ wxMat.color.set(wx.color); wxMat.size = wx.size; const a = wxGeo.attributes.position.array; for (let i = 0; i < WX_N; i++){ a[i*3] = rr(-25, 25); a[i*3+1] = rr(0, 32); a[i*3+2] = rr(CZ - 20, 10); } wxGeo.attributes.position.needsUpdate = true; }
   G = theme.g || 9.81; SPEED = 30*Math.sqrt(G/9.81); soundWorld();
   WIND = theme.wind ? Math.round(rr(-theme.wind, theme.wind)*10)/10 : 0;
-  goal = Math.min(88, 68 + (stage - 1)*2);
+  goal = MODE === 'B' ? goalB(stage) : Math.min(88, 68 + (stage - 1)*2);
 
   // ビル
   B = genBuilding(stage);
@@ -626,7 +642,7 @@ function buildStage(){
   Object.assign(sun.shadow.camera, {left:-ext, right:ext, top:ext + 4, bottom:-ext, near:1, far:120}); sun.shadow.camera.updateProjectionMatrix();
 
   // 急所：建物の横幅を区切って、区画ごとに1つ
-  const K = stage <= 2 ? 3 : stage <= 5 ? 2 : stage <= 9 ? (rnd() < .5 ? 2 : 1) : 1;
+  const K = MODE === 'B' ? 0 : stage <= 2 ? 3 : stage <= 5 ? 2 : stage <= 9 ? (rnd() < .5 ? 2 : 1) : 1;
   slices = []; charges = [];
   const reach = Math.min(B.H - .5, 9 + stage*.6);
   for (let k = 0; k < K; k++){
@@ -640,7 +656,7 @@ function buildStage(){
     const i = cand[Math.min(cand.length - 1, Math.floor(Math.pow(rnd(), 1 - bias)*cand.length))];
     B.P[i][0] = 'charge'; charges.push({at:i, slice:k});
   }
-  if (!charges.length){ const i = B.P.findIndex(q => q[0] === 'brick' && q[7]); B.P[i][0] = 'charge'; charges.push({at:i, slice:0}); }
+  if (!charges.length && MODE !== 'B'){ const i = B.P.findIndex(q => q[0] === 'brick' && q[7]); B.P[i][0] = 'charge'; charges.push({at:i, slice:0}); }
 
   // 物理
   if (world) world.free();
@@ -669,12 +685,13 @@ function buildStage(){
   syncParts(); hud();
   $('goal').style.left = goal + '%'; $('goalv').textContent = goal; $('place').textContent = theme.name; gaugeZone(goal);
   $('windc').hidden = !WIND; $('wind').textContent = WIND ? `${WIND < 0 ? '←' : '→'}${Math.abs(WIND).toFixed(1)}` : '';
-  $('bn1').textContent = theme.g ? `今回のビル・重力 ${theme.g}` : '今回のビル';
+  $('bn1').textContent = (MODE === 'B' ? '爆破設計' : '今回のビル') + (theme.g ? `・重力 ${theme.g}` : '');
   $('bn2').textContent = B.name;
-  $('bn3').textContent = `${B.sub}・急所${charges.length}つ・目標 ${goal}%`;
+  $('bn3').textContent = MODE === 'B' ? `${B.sub}・爆弾${bombN(stage)}個・目標 ${goal}%` : `${B.sub}・急所${charges.length}つ・目標 ${goal}%`;
   $('banner').hidden = false; clearTimeout(buildStage.t); buildStage.t = setTimeout(() => $('banner').hidden = true, 3200);
   camPos.set(0, 2.6, 7); camLook.set(0, aimLookY(), CZ);
   bgmStart();
+  if (MODE === 'B') planStart(); else { $('plan').hidden = true; $('badges').replaceChildren(); }
 }
 const aimLookY = () => Math.max(3, Math.min(10, B.H*.35));
 
@@ -727,7 +744,8 @@ let lastNext = '';
 function setNext(){
   const pct = pctNow();
   let t = '';
-  if (state === 'aim') t = '赤い爆弾をねらって投げよう';
+  if (state === 'plan') t = bombs.length < bombMax ? `ブロックをタップして爆弾をしかけよう（${bombs.length}/${bombMax}）` : '番号をタップで入れ替え。よければ起爆！';
+  else if (state === 'aim') t = '赤い爆弾をねらって投げよう';
   else if (state === 'fly') t = '鉄球カメラで追跡中';
   else if (!armed && clock < fuseEnd) t = '爆破まで待とう';
   else if (pct >= goal) t = '目標クリア！ 崩れきるのを見届けよう';
@@ -788,6 +806,10 @@ function runCharges(time){
     colored = true;
   }
   if (colored) meshes.charge.instanceColor.needsUpdate = true;
+  if (MODE === 'B' && bombs.length && (state === 'plan' || state === 'watch')){
+    for (const p of bombs) if (!p.gone) meshes[p.k].setColorAt(p.idx, state === 'watch' ? (Math.sin(time*30) > 0 ? COL.spark : COL.hot) : BOMB_COL);
+    for (const m of Object.values(meshes)) if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  }
   const left = fuseEnd - clock;
   $('cd').hidden = !(left > 0);
   if (left > 0){ const n = Math.ceil(left); if ($('cd').textContent !== String(n) || !runCharges.b){ $('cd').textContent = n; sfx('beep'); } runCharges.b = true; } else runCharges.b = false;
@@ -908,6 +930,7 @@ function update(dt, time){
     $('ayaw').textContent = yd === 0 ? '0°' : `${yd < 0 ? '左' : '右'}${Math.abs(yd)}°`;
     $('aneedle').setAttribute('transform', `rotate(${yd*4} 24 24)`);
   } else { hand.visible = false; pts.visible = false; hitRing.visible = false; }
+  if (state === 'plan') planCam();
 
   if (state === 'fly'){
     const v = ball.body.linvel(), sp = Math.hypot(v.x, v.y, v.z), t = ball.body.translation();
@@ -943,10 +966,13 @@ function update(dt, time){
   setNext();
 }
 
-function bestGet(){ try { return +localStorage.getItem('demolish-streak') || 0; } catch(e){ return 0; } }
+const bestKey = () => MODE === 'B' ? 'demolish-streak-b' : 'demolish-streak';
+function bestGet(){ try { return +localStorage.getItem(bestKey()) || 0; } catch(e){ return 0; } }
 function judge(){
   state = 'result'; rumble(0);
   const pct = pctNow();
+  if (MODE === 'B') return judgeB(pct);
+  $('rbtn3').hidden = false;
   sfx(pct >= goal ? 'clear' : 'fail');
   if (pct >= goal){
     streak++; hud();
@@ -958,7 +984,7 @@ function judge(){
     $('rbtn').onclick = () => { $('result').hidden = true; stage++; buildStage(); };
   } else {
     const best = bestGet(), isBest = streak > best;
-    if (isBest) try { localStorage.setItem('demolish-streak', streak); } catch(e){}
+    if (isBest) try { localStorage.setItem(bestKey(), streak); } catch(e){}
     $('rt').textContent = '崩しきれなかった…';
     setBig(streak);
     $('rm').textContent = (isBest ? '自己ベスト更新！ ' : `ベストは ${Math.max(best, streak)}棟連続。`) + (armed ? '爆弾に当てると下から一気に崩れます。' : 'もっと低い爆弾をねらうと崩れやすくなります。');
@@ -975,17 +1001,136 @@ function setBig(n){ const b = $('rbig'); b.textContent = n; const sm = document.
 function newRun(){ runSeed = DBG.seed !== null ? DBG.seed : (Math.random()*1e9) >>> 0; stage = 1; streak = 0; buildStage(); }
 
 
+/* ---------- ゲームB：爆破設計（ビルに爆弾をしかけ、爆発の順番を決める） ---------- */
+/* 爆弾はステージ1〜2で5個、進むほど減って7以降は2個。目標は60%から3%ずつ上がり、上限90% */
+const bombN = st => Math.max(2, 5 - Math.floor((st - 1)/2));
+const goalB = st => Math.min(90, 60 + (st - 1)*3);
+const BOMB_COL = new THREE.Color("#ff4a2a"), BLAST_R = 1.4, BLAST_GAP = 1;
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function planStart(){
+  state = 'plan'; armed = false; bombs = []; selChip = -1; bombMax = bombN(stage);
+  partBy = {}; for (const p of parts) (partBy[p.k] = partBy[p.k] || [])[p.idx] = p;
+  for (const m of Object.values(meshes)) m.boundingSphere = null;
+  $('plan').hidden = false; planUI();
+  if (retryPlan){ for (const i of retryPlan) if (parts[i]) toggleBomb(parts[i]); retryPlan = null; }
+}
+function planCam(){
+  const th = Math.tan(camera.fov*Math.PI/360), wB = B.maxX - B.minX;
+  const d = Math.max(12, (B.H/2 + 1.5)/th, (wB/2 + 1.5)/(th*camera.aspect));
+  const y = B.H*.42;
+  tP.set(0, y + .5, B.front + d); tL.set(0, y, CZ);
+}
+function setBombColor(p, on){ meshes[p.k].setColorAt(p.idx, on ? BOMB_COL : p.base); if (meshes[p.k].instanceColor) meshes[p.k].instanceColor.needsUpdate = true; }
+function toggleBomb(p){
+  if (state !== 'plan' || !p || p.gone) return;
+  const i = bombs.indexOf(p);
+  if (i >= 0){ bombs.splice(i, 1); setBombColor(p, false); }
+  else if (bombs.length < bombMax) bombs.push(p);
+  else return;
+  selChip = -1; sfx('brick', {pitch:1.3, vol:.6}); planUI();
+}
+function chipTap(i){
+  if (i >= bombs.length) return;
+  if (selChip < 0) selChip = i;
+  else if (selChip === i) selChip = -1;
+  else { [bombs[selChip], bombs[i]] = [bombs[i], bombs[selChip]]; selChip = -1; }
+  planUI();
+}
+function planUI(){
+  const ch = $('chips'); ch.replaceChildren();
+  for (let i = 0; i < bombMax; i++){
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip num' + (i === selChip ? ' sel' : '');
+    const filled = i < bombs.length; b.textContent = filled ? i + 1 : '・'; b.disabled = !filled;
+    b.setAttribute('aria-label', filled ? `${i + 1}番目に爆発。タップで入れ替え` : '爆弾はまだ置いていません');
+    b.onclick = () => chipTap(i); ch.append(b);
+  }
+  $('fire').disabled = bombs.length !== bombMax;
+  const bd = $('badges'); bd.replaceChildren();
+  badgeEls = bombs.map((p, i) => { const d = document.createElement('div'); d.className = 'badge' + (i === selChip ? ' sel' : ''); d.textContent = i + 1; bd.append(d); return d; });
+  setNext();
+}
+function planBadges(){
+  if (state !== 'plan') return;
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  bombs.forEach((p, i) => { const el = badgeEls[i]; if (!el) return; V.set(p.home.x, p.home.y, p.home.z + p.scale.z/2).project(camera); el.style.left = ((V.x*.5 + .5)*w) + 'px'; el.style.top = ((-V.y*.5 + .5)*h) + 'px'; el.style.display = V.z < 1 ? '' : 'none'; });
+}
+let tapStart = null;
+cv.addEventListener('pointerdown', e => { if (state === 'plan') tapStart = {x:e.clientX, y:e.clientY}; $('banner').hidden = true; });
+cv.addEventListener('pointerup', e => {
+  if (state !== 'plan' || !tapStart) return;
+  const moved = Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y); tapStart = null;
+  if (moved > 10) return;
+  const r = cv.getBoundingClientRect(); ndc.set((e.clientX - r.left)/r.width*2 - 1, -((e.clientY - r.top)/r.height*2 - 1));
+  camera.updateMatrixWorld(); ray.setFromCamera(ndc, camera);
+  const hits = ray.intersectObjects([meshes.brick, meshes.beam, meshes.glass], false);
+  for (const h of hits){ if (h.instanceId == null) continue; const k = h.object === meshes.brick ? 'brick' : h.object === meshes.beam ? 'beam' : 'glass'; const p = partBy[k] && partBy[k][h.instanceId]; if (p && !p.gone){ toggleBomb(p); break; } }
+});
+$('fire').addEventListener('click', () => fireBombs());
+function fireBombs(){
+  if (state !== 'plan' || bombs.length !== bombMax) return;
+  lastPlan = bombs.map(p => parts.indexOf(p));
+  state = 'watch'; phaseT = 0; armed = false; fuseEnd = clock + 2.2; selChip = -1;
+  $('plan').hidden = true; $('badges').replaceChildren(); badgeEls = [];
+  bombs.forEach((p, k) => later(2.2 + k*BLAST_GAP, () => blastBomb(p)));
+}
+function blastBomb(p){
+  const t = p.gone ? p.home : p.body.translation(), x = t.x, y = t.y, z = t.z;
+  boomAt(x, y, z + .5);
+  for (const q of parts){
+    if (q.gone) continue;
+    const b = q.body.translation(), dx = b.x - x, dy = b.y - y, dz = b.z - z, d = Math.hypot(dx, dy, dz);
+    if (d < BLAST_R) pulverize(q);
+    else if (d < BLAST_R*2){ const m = q.body.mass(), k = (1 - (d - BLAST_R)/BLAST_R)*0; q.body.applyImpulse({x:dx/d*k*m, y:(dy/d*k + 1)*m, z:dz/d*k*m}, true); }
+  }
+  hud();
+}
+function judgeB(pct){
+  const ok = pct >= goal; sfx(ok ? 'clear' : 'fail');
+  $('rbtn3').hidden = false;
+  if (ok){
+    streak++; hud();
+    $('rt').textContent = '設計どおり！'; setBig(streak);
+    $('rm').textContent = `次はステージ ${stage + 1}。爆弾は ${bombN(stage + 1)} 個、目標は ${goalB(stage + 1)}% です。`;
+    $('rbtn2').hidden = true; $('rbtn').textContent = 'つぎのビルへ';
+    $('rbtn').onclick = () => { $('result').hidden = true; stage++; buildStage(); };
+  } else {
+    const best = bestGet(), isBest = streak > best;
+    if (isBest) try { localStorage.setItem(bestKey(), streak); } catch(e){}
+    $('rt').textContent = '目標に届かず…'; setBig(streak);
+    $('rm').textContent = (isBest ? '自己ベスト更新！ ' : `ベストは ${Math.max(best, streak)}棟連続。`) + `あと ${Math.ceil(goal - pct)}%。置く場所や順番を変えると、崩れ方が変わります。`;
+    $('rbtn').textContent = 'しかけ直す';
+    $('rbtn').onclick = () => { $('result').hidden = true; streak = 0; retryPlan = lastPlan; buildStage(); };
+    $('rbtn2').hidden = false; $('rbtn2').textContent = 'ステージ1から';
+    $('rbtn2').onclick = () => { $('result').hidden = true; newRun(); };
+  }
+  $('rpct').textContent = `${Math.floor(pct)}%`; $('rgoal').textContent = `${goal}%`;
+  $('result').hidden = false; $('rbtn').focus();
+}
+$('rbtn3').addEventListener('click', () => { $('result').hidden = true; $('plan').hidden = true; $('badges').replaceChildren(); $('start').hidden = false; state = 'title'; });
+function dbgAuto(kind){
+  if (MODE !== 'B' || state !== 'plan') return;
+  let pick;
+  if (kind === 'rand'){ const pool = parts.filter(p => p.k === 'brick'); pick = []; while (pick.length < bombMax) { const p = pool[Math.floor(Math.random()*pool.length)]; if (!pick.includes(p)) pick.push(p); } }
+  else {
+    let cand = parts.filter(p => p.k === 'brick' && p.home.y < B.bh*1.5 && p.home.z + p.scale.z/2 > B.front - .3).sort((a, b) => a.home.x - b.home.x);
+    if (cand.length < bombMax) cand = parts.filter(p => p.k === 'brick' && p.home.z + p.scale.z/2 > B.front - .3).sort((a, b) => a.home.y - b.home.y).slice(0, 12).sort((a, b) => a.home.x - b.home.x);
+    pick = Array.from({length:bombMax}, (_, i) => cand[Math.min(cand.length - 1, Math.floor((i + .5)/bombMax*cand.length))]);
+  }
+  pick.forEach(toggleBomb); fireBombs();
+}
+
 /* ---------- デバッグモード（Dキー／URLの末尾に ?debug=1 。?seed=数字 で同じビルを再現） ---------- */
 renderer.info.autoReset = false;
 const DBG = {on:false, el:null, txt:null, t:0, frames:0, fps:0, ms:0, seed:null};
 try { const q = new URLSearchParams(location.search), sd = q.get('seed'); if (sd !== null && /^\d+$/.test(sd)) DBG.seed = Number(sd) >>> 0; DBG.on = q.get('debug') === '1'; } catch (e) {}
 function dbgInit(){
   const el = document.createElement('div'); el.className = 'dbg'; el.hidden = !DBG.on;
-  el.innerHTML = '<h2>デバッグ（Dで閉じる）</h2><pre></pre><div class="row"><button data-a="next">次のステージ</button><button data-a="redo">このステージをやり直す</button><button data-a="url">再現URLをコピー</button></div>';
+  el.innerHTML = '<h2>デバッグ（Dで閉じる）</h2><pre></pre><div class="row"><button data-a="next">次のステージ</button><button data-a="redo">このステージをやり直す</button><button data-a="url">再現URLをコピー</button><button data-a="autoB">B:お手本</button><button data-a="randB">B:ランダム</button></div>';
   document.body.append(el); DBG.el = el; DBG.txt = el.querySelector('pre');
   el.addEventListener('click', e => {
     const a = e.target.dataset && e.target.dataset.a; if (!a) return; e.target.blur();
     if (a === 'next'){ $('result').hidden = true; stage++; buildStage(); }
+    else if (a === 'autoB' || a === 'randB') dbgAuto(a === 'autoB' ? 'auto' : 'rand');
     else if (a === 'redo'){ $('result').hidden = true; buildStage(); }
     else if (a === 'url'){ const u = `${location.origin}${location.pathname}?debug=1&seed=${runSeed}`; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => e.target.textContent = 'コピーしました', () => e.target.textContent = u); }
   });
@@ -1022,15 +1167,17 @@ function loop(now){
   camera.position.copy(camPos);
   if (RM.matches) shake = 0;
   if (shake > 0){ camera.position.x += (Math.random() - .5)*shake; camera.position.y += (Math.random() - .5)*shake; shake *= .9; if (shake < .01) shake = 0; }
-  camera.lookAt(camLook);
+  camera.lookAt(camLook); planBadges();
   sparksUpdate(dt); const raw = (now - prevRaw)/1000; gfxRender(raw); dbgUpdate(raw); prevRaw = now;
   requestAnimationFrame(loop);
 }
 
 const best = bestGet();
 $('bestline').textContent = `背景${THEMES.length} × 外壁${STYLES.length} × 形${Object.keys(SHAPE_NAMES).length} × 窓${Object.keys(WINS).length} 通りのビルが待っています` + (best ? `。ベスト ${best}棟連続` : '');
-$('go').disabled = false; $('go').textContent = 'はじめる';
-$('go').addEventListener('click', () => { soundInit(); $('start').hidden = true; newRun(); });
+$('go').disabled = false; $('go').textContent = 'A：鉄球で1発';
+$('gob').disabled = false; $('gob').textContent = 'B：爆破設計';
+$('go').addEventListener('click', () => { MODE = 'A'; soundInit(); $('start').hidden = true; newRun(); });
+$('gob').addEventListener('click', () => { MODE = 'B'; soundInit(); $('start').hidden = true; newRun(); });
 $('snd').setAttribute('aria-pressed', SND.on); $('bgmb').setAttribute('aria-pressed', SND.bgm);
 $('bgmb').addEventListener('click', e => { bgmToggle(); e.currentTarget.blur(); });
 $('snd').addEventListener('click', e => { soundToggle(); e.currentTarget.blur(); });
