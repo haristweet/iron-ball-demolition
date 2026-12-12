@@ -119,6 +119,8 @@ button:active{transform:translateY(var(--s1));box-shadow:inset 0 2px 0 rgba(255,
 button:disabled{opacity:.6;cursor:wait}
 button:focus-visible{outline:3px solid var(--chalk);outline-offset:var(--s1)}
 .wrap>:not(canvas){zoom:var(--z,1)}
+button.sub{background:transparent;color:var(--chalk);box-shadow:inset 0 0 0 2px var(--dim);min-height:40px;height:40px;margin-top:var(--s2);display:flex;align-items:center;justify-content:center;padding:0 var(--s4)}
+button.sub:hover{background:rgba(217,210,195,.12)}button.sub[hidden]{display:none}
 .dbg{position:fixed;left:var(--s2);top:var(--s2);z-index:50;width:240px;padding:var(--s2) var(--s3);background:rgba(10,10,12,.88);color:#d9d2c3;font:12px/1.5 ui-monospace,Menlo,monospace;border-radius:var(--r0);box-shadow:0 0 0 1px #ffc82866}
 .dbg[hidden]{display:none}
 .dbg h2{margin:0 0 var(--s1);font:700 12px/1.5 ui-monospace,Menlo,monospace;color:#ffc828}
@@ -196,6 +198,7 @@ button:focus-visible{outline:3px solid var(--chalk);outline-offset:var(--s1)}
       <div class="facts"><div class="plate"><small>解体率</small><b class="num" id="rpct"></b></div><div class="plate"><small>目標</small><b class="num" id="rgoal"></b></div></div>
       <p class="lead" id="rm"></p>
       <button id="rbtn"></button>
+      <button id="rbtn2" class="sub" hidden></button>
     </div></div>
   </div>
 </div>
@@ -945,6 +948,7 @@ function judge(){
     $('rt').textContent = '1撃解体！';
     setBig(streak);
     $('rm').textContent = `次はステージ ${stage + 1}。目標は ${Math.min(92, goal + 2)}% に上がります。`;
+    $('rbtn2').hidden = true;
     $('rbtn').textContent = 'つぎのビルへ';
     $('rbtn').onclick = () => { $('result').hidden = true; stage++; buildStage(); };
   } else {
@@ -953,8 +957,11 @@ function judge(){
     $('rt').textContent = '崩しきれなかった…';
     setBig(streak);
     $('rm').textContent = (isBest ? '自己ベスト更新！ ' : `ベストは ${Math.max(best, streak)}棟連続。`) + (armed ? '爆弾に当てると下から一気に崩れます。' : 'もっと低い爆弾をねらうと崩れやすくなります。');
-    $('rbtn').textContent = 'ステージ1から';
-    $('rbtn').onclick = () => { $('result').hidden = true; newRun(); };
+    /* 失敗したら、同じビルにもう一度挑戦（連続は0から）。最初からやり直すのは控えめなボタン */
+    $('rbtn').textContent = 'もう一度挑戦';
+    $('rbtn').onclick = () => { $('result').hidden = true; streak = 0; hud(); buildStage(); };
+    $('rbtn2').hidden = false; $('rbtn2').textContent = 'ステージ1から';
+    $('rbtn2').onclick = () => { $('result').hidden = true; newRun(); };
   }
   $('rpct').textContent = `${Math.floor(pct)}%`; $('rgoal').textContent = `${goal}%`;
   $('result').hidden = false; $('rbtn').focus();
