@@ -736,7 +736,7 @@ function skyTexture(c){
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 function clearDeco(){
-  deco.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material){ if (o.material.map && o.material.map.userData.city) o.material.map.dispose(); if (o.material.emissiveMap && o.material.emissiveMap.userData.city) o.material.emissiveMap.dispose(); o.material.dispose(); } });
+  deco.traverse(o => { if (o.geometry && !o.geometry.userData.keep) o.geometry.dispose(); if (o.material){ if (o.material.map && o.material.map.userData.city) o.material.map.dispose(); if (o.material.emissiveMap && o.material.emissiveMap.userData.city) o.material.emissiveMap.dispose(); o.material.dispose(); } });
   deco.clear(); spinners = [];
 }
 
@@ -755,6 +755,88 @@ function cityWinTex(kind, night){  // kind: 'wall'（窓が暗い）／'glow'（
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
   return cityTexCache[key] = t;
 }
+/* ---------- 街の小物と低層の建物（freegameui.net の CC0 の GLB。読めなければ何も置かず、箱のままにする） ---------- */
+// 使う名前 → [当たり判定に使う幅・高さ・奥行（nullなら見た目の大きさ全部）]
+const PROP_NAMES = ['pole','light','mirror','cam','car_a','car_b','truck','scooter_a','scooter_c','bike_a','bike_b','danchi','cvs','koban'];
+const PROP_COL = {pole:[.5,null,.5], light:[.4,null,.4], mirror:[.25,null,.25], cam:[.35,null,.35]};
+const PROPS = {state:0};  // 0 まだ／1 読み込み中／2 できた／-1 だめ
+let cityState = null;
+function propsLoad(){
+  if (!TEXQ || PROPS.state) return; PROPS.state = 1;
+  import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js').then(async M => {
+    const ld = new M.GLTFLoader();
+    await Promise.all(PROP_NAMES.map(async n => {
+      const g = await ld.loadAsync('assets/models/' + n + '.glb');
+      g.scene.updateMatrixWorld(true);
+      const subs = []; g.scene.traverse(o => { if (o.isMesh){ o.geometry.userData.keep = true; o.castShadow = o.receiveShadow = true; subs.push({geo:o.geometry, mat:o.material, mw:o.matrixWorld.clone()}); } });
+      const b = new THREE.Box3().setFromObject(g.scene), sz = b.getSize(new THREE.Vector3());
+      PROPS[n] = {subs, w:sz.x, h:sz.y, d:sz.z, cy:(b.min.y + b.max.y)/2};
+    }));
+    PROPS.state = 2;
+    if (state === 'title' || state === 'aim') cityProps();   // 読み込みが間に合わなかったときは、いまの面に後から置く
+  }).catch(e => { PROPS.state = -1; console.warn('props', e); });
+}
+function cityProps(){
+  const S = cityState; if (!S || S.done || PROPS.state !== 2 || !world || S.world !== world) return;
+  S.done = true;
+  let a = ((runSeed*131 + stage*104729) >>> 0) || 1;
+  const r = (lo = 0, hi = 1) => { a = (a + 0x6D2B79F5)|0; let t = Math.imul(a ^ a>>>15, 1|a); t = t + Math.imul(t ^ t>>>7, 61|t) ^ t; return lo + (((t ^ t>>>14)>>>0)/4294967296)*(hi - lo); };
+  const inst = {};
+  const Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), P3 = new THREE.Vector3(), S3 = new THREE.Vector3();
+  const place = (n, x, z, ry, s = 1, solid = true) => {
+    const m = PROPS[n]; if (!m) return;
+    Q.setFromAxisAngle(UP, ry); P3.set(x, 0, z); S3.setScalar(s);
+    const M = new THREE.Matrix4().compose(P3, Q, S3);
+    (inst[n] = inst[n] || []).push(M);
+    if (!solid) return;
+    const c = PROP_COL[n] || [], cw = (c[0] ?? m.w)*s, ch = (c[1] ?? m.h)*s, cd = (c[2] ?? m.d)*s;
+    const q90 = Math.abs(Math.sin(ry)) > .7;   // 横向きなら、幅と奥行きを入れかえる
+    world.createCollider(RAPIER.ColliderDesc.cuboid((q90 ? cd : cw)/2, ch/2, (q90 ? cw : cd)/2).setTranslation(x, ch/2, z).setFriction(.7).setRestitution(.15));
+  };
+  const drop = sl => { deco.remove(sl.mesh); if (sl.mesh.material.map) sl.mesh.material.map.dispose(); if (sl.mesh.material.emissiveMap) sl.mesh.material.emissiveMap.dispose(); sl.mesh.geometry.dispose(); sl.mesh.material.dispose(); world.removeCollider(sl.col, true); };
+  // 低層の建物：両わきの外側は交番、うしろの列は団地・コンビニ・交番に置きかえる
+  for (const sl of S.side){ const m = PROPS.koban, s = Math.min(1.1, sl.w/m.w, sl.d/m.d); if (s < .6 || r() > .6) continue; drop(sl); place('koban', sl.x, sl.z, 0, s); }
+  for (const row of S.rows){
+    let i = 0; const n = row.length;
+    while (i < n){
+      const q = r(), name = q < .3 ? 'danchi' : q < .58 ? 'cvs' : q < .76 ? 'koban' : null;
+      if (!name){ i++; continue; }
+      const m = PROPS[name], d = row[i].d; let j = i, x0 = row[i].x - row[i].w/2, x1 = x0;
+      const need = m.w*Math.min(1, d/m.d, name === 'danchi' ? .8 : 1);
+      while (j < n && x1 - x0 < need){ x1 = row[j].x + row[j].w/2; j++; }
+      if (x1 - x0 < need*.85){ i++; continue; }
+      const s = Math.min(1, d/m.d, (x1 - x0)/m.w, name === 'danchi' ? .8 : 1);
+      for (let k = i; k < j; k++) drop(row[k]);
+      place(name, (x0 + x1)/2, row[i].z, 0, s); i = j;
+    }
+  }
+  // 道ばた：狙いのビルの正面（まんなか）はあけて、左右に並べる
+  const hw = Math.max(-B.minX, B.maxX), xs = hw + S.alley + 1.5, zl = B.front + 3.6;
+  for (const sd of [-1, 1]){
+    for (let k = 0; k < 3; k++){
+      const x = sd*(xs + k*13 + r(0, 2)); if (Math.abs(x) > 34) break;
+      place(k % 2 ? 'light' : 'pole', x, zl, k % 2 ? (sd > 0 ? Math.PI : 0) : r(0, 6.28));
+      if (r() < .55) place('mirror', x + sd*(3 + r(0, 3)), zl - .3, r(0, 6.28));
+      if (k === 1 && r() < .6) place('cam', x - sd*5, zl + .2, r(-.4, .4));
+    }
+    for (let m = 0; m < 5; m++){   // 路肩のくるま
+      const x = sd*(xs + 2.5 + m*6.4 + r(0, 1)); if (Math.abs(x) > 33) break;
+      if (r() < .62) place(['car_a','car_b','truck','car_a'][Math.floor(r(0, 4))], x, B.front + 7.2 + r(0, .4), (r() < .5 ? 1 : -1)*Math.PI/2 + r(-.05, .05));
+    }
+    for (let m = 0; m < 7; m++){   // 歩道ぎわの自転車・原付
+      const x = sd*(xs + 1 + m*4.2 + r(0, 2)); if (Math.abs(x) > 33) break;
+      if (r() < .5) place(['bike_a','bike_b','scooter_a','scooter_c'][Math.floor(r(0, 4))], x, B.front + 5.3 + r(0, .5), (r() < .5 ? 1 : -1)*Math.PI/2 + r(-.3, .3));
+    }
+  }
+  // まとめて描く（同じ形は1回の描画）
+  for (const [n, list] of Object.entries(inst)){
+    for (const sb of PROPS[n].subs){
+      const im = new THREE.InstancedMesh(sb.geo, sb.mat, list.length);
+      list.forEach((M, i) => im.setMatrixAt(i, M.clone().multiply(sb.mw)));
+      im.castShadow = im.receiveShadow = true; im.frustumCulled = false; deco.add(im);
+    }
+  }
+}
 function cityBlock(){
   if (MODE !== 'A' || !CITY_THEMES.includes(theme.name)) return;
   let a = ((runSeed*31 + stage*7919) >>> 0) || 1;  // ビルの出方（rr）を変えないよう、別の乱数を使う
@@ -763,28 +845,31 @@ function cityBlock(){
   const walls = night ? ['#3a4150','#2f3643','#454c5c','#363b4a'] : ['#c9bfb4','#b3aaa4','#d2c3ad','#a7afb8','#bda89a'];
   const glows = ['#ff3fb4', '#3fd0ff', '#b86bff', '#ffd23f'];
   const cap = Math.min(B.H*.72, 40);
+  const S = cityState = {world, all:[], rows:[], side:[], done:false, alley:0};
   const put = (x, z, w, d, h) => {
     const wt = cityWinTex('wall', night).clone(); wt.userData.city = true; wt.repeat.set(w/12, h/12.8); wt.needsUpdate = true;
     const m = new THREE.MeshStandardMaterial({color:walls[Math.floor(r(0, walls.length))], map:wt, roughness:.9, flatShading:true});
     if (night){ const gt = cityWinTex('glow', night).clone(); gt.userData.city = true; gt.repeat.copy(wt.repeat); gt.needsUpdate = true; m.emissiveMap = gt; m.emissive.set(neon ? glows[Math.floor(r(0, 4))] : '#ffe2a0'); m.emissiveIntensity = neon ? .55 : .4; }
-    add(new THREE.BoxGeometry(w, h, d), m, x, h/2, z); colMeshes.pop();
-    world.createCollider(RAPIER.ColliderDesc.cuboid(w/2, h/2, d/2).setTranslation(x, h/2, z).setFriction(.7).setRestitution(.15));
+    const mesh = add(new THREE.BoxGeometry(w, h, d), m, x, h/2, z); colMeshes.pop();
+    const col = world.createCollider(RAPIER.ColliderDesc.cuboid(w/2, h/2, d/2).setTranslation(x, h/2, z).setFriction(.7).setRestitution(.15));
+    const sl = {x, z, w, d, h, mesh, col}; S.all.push(sl); return sl;
   };
-  const alley = r(2.6, 3.6);
+  const alley = S.alley = r(2.6, 3.6);
   for (const sd of [-1, 1]){   // 両わき：狙いのビルのすぐ横に、ひとまわり低いビルを並べる
     let zf = B.front + 1.5;
     while (zf > B.back - 5){
       const d = r(6.5, 10.5); let edge = sd > 0 ? B.maxX + alley : B.minX - alley;
-      for (let c = 0; c < 2; c++){ const w = r(6, 10.5); put(edge + sd*w/2, zf - d/2, w, d, Math.max(7, r(.35, .85)*cap)); edge += sd*(w + 1.4); }
+      for (let c = 0; c < 2; c++){ const w = r(6, 10.5); const sl = put(edge + sd*w/2, zf - d/2, w, d, Math.max(7, r(.35, .85)*cap)); if (c === 1) S.side.push(sl); edge += sd*(w + 1.4); }
       zf -= d + r(1.6, 2.4);
     }
   }
   let zb = B.back - alley;   // うしろ：2列、高さはまちまち（狙いより低い）
   for (let row = 0; row < 2; row++){
-    const d = r(8, 12); let x = -36 + r(0, 3);
-    while (x < 36){ const w = r(7, 12); put(x + w/2, zb - d/2, w, d, Math.max(9, r(.5, 1)*cap)); x += w + r(1.2, 2); }
+    const d = r(8, 12); let x = -36 + r(0, 3); const rowS = []; S.rows.push(rowS);
+    while (x < 36){ const w = r(7, 12); rowS.push(put(x + w/2, zb - d/2, w, d, Math.max(9, r(.5, 1)*cap))); x += w + r(1.2, 2); }
     zb -= d + r(2, 3);
   }
+  cityProps();
 }
 function buildStage(){
   seed = (runSeed + stage*7919) >>> 0; rnd(); rnd();
@@ -1364,7 +1449,7 @@ $('snd').addEventListener('click', e => { soundToggle(); e.currentTarget.blur();
 $('gfxb').addEventListener('click', e => { gfxToggle(); e.currentTarget.blur(); });
 addEventListener('keydown', e => { if (e.repeat) return; if (e.key === 'm' || e.key === 'M') soundToggle(); else if (e.key === 'b' || e.key === 'B') bgmToggle(); else if (e.key === 'g' || e.key === 'G') gfxToggle(); else if (e.key === 'd' || e.key === 'D') dbgToggle(); });
 addEventListener('pointerdown', () => { if (SND.ctx && SND.ctx.state === 'suspended') SND.ctx.resume(); });
-texLoad(); applyGfx(); dbgInit(); runSeed = DBG.seed !== null ? DBG.seed : (Math.random()*1e9) >>> 0; buildStage(); state = 'title'; $('banner').hidden = true;
+texLoad(); propsLoad(); applyGfx(); dbgInit(); runSeed = DBG.seed !== null ? DBG.seed : (Math.random()*1e9) >>> 0; buildStage(); state = 'title'; $('banner').hidden = true;
 resize(); requestAnimationFrame(loop);
 </script>
 </body>
