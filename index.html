@@ -811,21 +811,21 @@ function cityProps(){
     }
   }
   // 道ばた：狙いのビルの正面（まんなか）はあけて、左右に並べる
-  const hw = Math.max(-B.minX, B.maxX), xs = hw + S.alley + 1.5, zl = B.front + 3.6;
+  const hw = Math.max(-B.minX, B.maxX), xs = 4.6, zl = B.front + 4;
   for (const sd of [-1, 1]){
     for (let k = 0; k < 3; k++){
-      const x = sd*(xs + k*13 + r(0, 2)); if (Math.abs(x) > 34) break;
+      const x = sd*(xs + k*11 + r(0, 2)); if (Math.abs(x) > 34) break;
       place(k % 2 ? 'light' : 'pole', x, zl, k % 2 ? (sd > 0 ? Math.PI : 0) : r(0, 6.28));
       if (r() < .55) place('mirror', x + sd*(3 + r(0, 3)), zl - .3, r(0, 6.28));
       if (k === 1 && r() < .6) place('cam', x - sd*5, zl + .2, r(-.4, .4));
     }
     for (let m = 0; m < 5; m++){   // 路肩のくるま
-      const x = sd*(xs + 2.5 + m*6.4 + r(0, 1)); if (Math.abs(x) > 33) break;
-      if (r() < .62) place(['car_a','car_b','truck','car_a'][Math.floor(r(0, 4))], x, B.front + 7.2 + r(0, .4), (r() < .5 ? 1 : -1)*Math.PI/2 + r(-.05, .05));
+      const x = sd*(xs + 2 + m*5.6 + r(0, 1)); if (Math.abs(x) > 33) break;
+      if (r() < .62) place(['car_a','car_b','truck','car_a'][Math.floor(r(0, 4))], x, B.front + 8 + r(0, .4), (r() < .5 ? 1 : -1)*Math.PI/2 + r(-.05, .05));
     }
     for (let m = 0; m < 7; m++){   // 歩道ぎわの自転車・原付
-      const x = sd*(xs + 1 + m*4.2 + r(0, 2)); if (Math.abs(x) > 33) break;
-      if (r() < .5) place(['bike_a','bike_b','scooter_a','scooter_c'][Math.floor(r(0, 4))], x, B.front + 5.3 + r(0, .5), (r() < .5 ? 1 : -1)*Math.PI/2 + r(-.3, .3));
+      const x = sd*(xs + .5 + m*3.8 + r(0, 1.5)); if (Math.abs(x) > 33) break;
+      if (r() < .5) place(['bike_a','bike_b','scooter_a','scooter_c'][Math.floor(r(0, 4))], x, B.front + 6 + r(0, .4), (r() < .5 ? 1 : -1)*Math.PI/2 + r(-.3, .3));
     }
   }
   // まとめて描く（同じ形は1回の描画）
