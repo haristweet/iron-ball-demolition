@@ -485,17 +485,49 @@ const D = {
   dunes(c){ const m = mat(c); for (let i = 0; i < 16; i++){ const [x, z] = sidePos(16, 60); const o = add(new THREE.SphereGeometry(1, 14, 8), m, x, -1, z - rr(0, 40), false); o.scale.set(rr(10, 24), rr(2, 6), rr(8, 18)); } },
   cactus(){ const m = mat('#3f8f4a'); for (let i = 0; i < 14; i++){ const [x, z] = sidePos(); const h = rr(1.8, 3.4); add(new THREE.CylinderGeometry(.3, .35, h, 8), m, x, h/2, z); const arm = add(new THREE.CylinderGeometry(.2, .2, 1.1, 8), m, x + .5, h*.6, z); arm.rotation.z = -.4; } },
   trees(kind, cols, snowy){
-    const trunk = mat('#6a4424');
+    /* 木：1本ごとに形を少しずつ変える。位置と大きさの乱数は今までと同じ回数だけ使い（ビルの出方が変わらないように）、細部は別の乱数で決める */
+    const trunk = mat('#6a4424'), trunkD = mat('#533419');
+    const shade = (c, f) => { const o = new THREE.Color(c); return f > 0 ? o.lerp(new THREE.Color('#ffffff'), f) : o.multiplyScalar(1 + f); };
+    const jig = (geo, a, seedv) => {  // 角を少しずらして、丸や円すいの「作り物っぽさ」を消す（同じ位置の点は同じだけずらして、割れ目を作らない）
+      const P = geo.attributes.position, h = (x, y, z, k) => { const v = Math.sin((Math.round(x*50)*127.1 + Math.round(y*50)*311.7 + Math.round(z*50)*74.7 + k + seedv)*43758.5453); return (v - Math.floor(v)) - .5; };
+      for (let q = 0; q < P.count; q++){ const x = P.getX(q), y = P.getY(q), z = P.getZ(q); P.setXYZ(q, x + h(x, y, z, 1)*a, y + h(x, y, z, 2)*a, z + h(x, y, z, 3)*a); }
+      geo.computeVertexNormals(); return geo;
+    };
     for (let i = 0; i < 34; i++){
-      const [x, z] = sidePos(), s = rr(.8, 1.5), leaf = mat(pick(cols));
+      const [x, z] = sidePos(), s = rr(.8, 1.5), base = pick(cols), sv = i*17.3 + x*3.1;
+      let a = (sv*9301 + 49297) % 233280, r2 = () => { a = (a*9301 + 49297) % 233280; return a/233280; };
+      const leafM = f => mat(shade(base, f)), lean = (r2() - .5)*.12;
       if (kind === 'palm'){
-        const t = add(new THREE.CylinderGeometry(.15*s, .25*s, 5*s, 7), trunk, x, 2.5*s, z); t.rotation.z = rr(-.2, .2);
-        for (let k = 0; k < 6; k++){ const l = add(new THREE.ConeGeometry(.35*s, 2.6*s, 4), leaf, x, 5*s, z); l.rotation.set(Math.PI/2 - .5, k*1.05, 0, 'YXZ'); }
-      } else {
-        add(new THREE.CylinderGeometry(.2*s, .28*s, 1.4*s, 7), trunk, x, .7*s, z);
-        if (kind === 'round') add(new THREE.IcosahedronGeometry(1.4*s, 0), leaf, x, 2.4*s, z);
-        else if (kind === 'pine'){ for (let k = 0; k < 3; k++) add(new THREE.ConeGeometry((1.5 - k*.4)*s, 1.6*s, 8), leaf, x, (1.6 + k*1)*s, z); if (snowy) add(new THREE.ConeGeometry(.55*s, .7*s, 8), mat('#ffffff'), x, 4*s, z); }
-        else add(new THREE.ConeGeometry(1.2*s, 3.4*s, 7), leaf, x, 2.8*s, z);
+        const n = 6, h = (4.6 + r2()*1.4)*s, bend = (r2() - .5)*1.6*s; let px = x, pz = z;
+        for (let k = 0; k < n; k++){  // 幹：ゆるく曲がった短い筒をつなぐ（根もとほど太い）
+          const t0 = k/n, seg = h/n, dx = bend*(t0 + 1/n)*(t0 + 1/n) - bend*t0*t0;
+          const c = add(new THREE.CylinderGeometry((.15 - k*.012)*s, (.2 - k*.012)*s, seg*1.08, 7), k % 2 ? trunk : trunkD, px + dx/2, seg*(k + .5), pz);
+          c.rotation.z = -Math.atan2(dx, seg); px += dx;
+        }
+        const topY = h;
+        for (let k = 0; k < 9; k++){  // 葉：細長く平らに、先がたれる
+          const ang = k*.7 + r2()*.3, L = (2.5 + r2()*.7)*s, lf = add(new THREE.ConeGeometry(.42*s, L, 4), leafM(k % 2 ? .08 : -.1), px, topY, pz);
+          lf.scale.set(1, 1, .22); lf.rotation.set(0, 0, 0); lf.rotation.order = 'YZX'; lf.rotation.y = ang; lf.rotation.z = Math.PI/2 - .35 - r2()*.25;
+          lf.position.set(px + Math.cos(ang)*L*.42, topY + .05*s - L*.08, pz - Math.sin(ang)*L*.42);
+        }
+        for (let k = 0; k < 3; k++) add(new THREE.SphereGeometry(.2*s, 6, 5), mat('#4a3018'), px + (k - 1)*.22*s, topY - .25*s, pz + (k % 2)*.2*s, true);
+      } else if (kind === 'round'){
+        const th = (1.5 + r2()*.5)*s, tr = add(new THREE.CylinderGeometry(.16*s, .3*s, th, 7), trunk, x, th/2, z); tr.rotation.z = lean;
+        for (const sgn of [-1, 1]){ const br = add(new THREE.CylinderGeometry(.06*s, .12*s, 1.1*s, 5), trunkD, x + sgn*.28*s, th*.95, z); br.rotation.z = -sgn*.7; }
+        const cy = th + .8*s;  // 葉のかたまりを5〜6個かさねて、でこぼこの冠にする。上ほど明るい
+        const blobs = 5 + (r2() > .5 ? 1 : 0);
+        for (let k = 0; k < blobs; k++){
+          const ang = k/blobs*6.283 + r2(), rad = (k === 0 ? 0 : .75 + r2()*.35)*s, br = (k === 0 ? 1.15 : .8 + r2()*.35)*s;
+          add(jig(new THREE.IcosahedronGeometry(br, 1), .22*s, sv + k), leafM(k === 0 ? .1 : -.12 + r2()*.14), x + Math.cos(ang)*rad, cy + (k === 0 ? .7 : r2()*.5)*s, z + Math.sin(ang)*rad);
+        }
+      } else {  // pine（段になった針葉樹）／cone（細い針葉樹）
+        const pine = kind === 'pine', tiers = pine ? 5 : 4, th = .9*s, H = (pine ? 4.2 : 4.6)*s*(.9 + r2()*.2);
+        const tr = add(new THREE.CylinderGeometry(.14*s, .26*s, th*1.6, 7), trunk, x, th*.8, z); tr.rotation.z = lean;
+        for (let k = 0; k < tiers; k++){
+          const t = k/(tiers - 1), R = (pine ? 1.7 - t*1.1 : 1.35 - t*.85)*s, hh = H/tiers*1.5, y = th + t*(H - hh*.9) + hh/2;
+          add(jig(new THREE.ConeGeometry(R, hh, pine ? 9 : 8, 1), .14*s, sv + k), leafM(-.2 + t*.22), x, y, z);
+          if (snowy) add(jig(new THREE.ConeGeometry(R*.82, hh*.55, 9, 1), .1*s, sv + k + 9), mat('#f4f8ff'), x, y + hh*.27, z);
+        }
       }
     }
   },
