@@ -339,6 +339,49 @@ const groundTex = noiseTex(256, (g, n) => {
   g.fillStyle = '#f0f0f0'; g.fillRect(0, 0, n, n);
   for (let i = 0; i < 400; i++){ const v = 200 + Math.random()*55; g.fillStyle = `rgba(${v},${v},${v},.35)`; g.beginPath(); g.arc(Math.random()*n, Math.random()*n, 2 + Math.random()*10, 0, 6.3); g.fill(); }
 }, 90);
+/* ---------- 本物の素材（CC0・assets/）。?tex=0 か、assets/ を消すだけで、前のcanvas模様・グラデーションの空に戻る ---------- */
+const TEXQ = (() => { try { return new URLSearchParams(location.search).get('tex') !== '0'; } catch (e) { return true; } })();
+const TEX = {ok:false, sky:null};
+const SKYBOX_THEMES = ['真昼の砂漠', '南国のビーチ', '朝の草原', '雪山の朝'];
+function texLoad(){
+  if (!TEXQ) return;
+  const L = new THREE.TextureLoader(), W = THREE.RepeatWrapping, get = (f, srgb, rep) => { const t = L.load('assets/' + f, texLoaded); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = W; t.anisotropy = 4; if (rep) t.repeat.set(rep[0], rep[1]); return t; };
+  let n = 0, fail = false; const total = 8;
+  function texLoaded(){ if (++n === total && !fail){ TEX.ok = true; applyGfx(); } }
+  try {
+    Object.assign(TEX, {
+      brickC:get('brick_lum.jpg', true, [.25, .25]), brickN:get('brick_normal.jpg', false, [.25, .25]), brickR:get('brick_rough.jpg', false, [.25, .25]),
+      ironC:get('iron_base.jpg', true, [3, 2]), ironN:get('iron_normal.jpg', false, [3, 2]), ironR:get('iron_rough.jpg', false, [3, 2]), ironM:get('iron_metal.jpg', false, [3, 2]),
+    });
+    TEX.sky = L.load('assets/sky.jpg', t => { t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace; texLoaded(); setSky(); }, undefined, () => { fail = true; });
+  } catch (e) { fail = true; }
+}
+const texOn = () => GFX.on && TEX.ok;
+/* 空：晴れた昼の4つの背景だけ本物の空。ほかの背景（夜・夕焼けなど）は今までのグラデーション */
+function skyIsBox(){ return GFX.on && TEXQ && TEX.sky && theme && SKYBOX_THEMES.includes(theme.name); }
+function setSky(){
+  if (!theme) return;
+  const cur = scene.background, box = skyIsBox();
+  if (box && cur !== TEX.sky){ if (cur) cur.dispose(); scene.background = TEX.sky; gfxEnv(TEX.sky); }
+  else if (!box && cur === TEX.sky){ scene.background = skyTexture(theme.sky); gfxEnv(scene.background); }
+}
+function applyTex(){
+  const on = texOn(), set = (m, o) => { Object.assign(m, o); m.needsUpdate = true; };
+  if (!on) return false;
+  for (const k of ['brick', 'beam']){
+    const m = meshes[k].material;
+    if (k === 'brick') set(m, {map:TEX.brickC, normalMap:TEX.brickN, normalScale:new THREE.Vector2(2, 2), roughnessMap:TEX.brickR, roughness:1, bumpMap:null, color:new THREE.Color(2, 2, 2)});
+    else set(m, {map:brickTex, bumpMap:null, normalMap:TEX.ironN, normalScale:new THREE.Vector2(.8, .8), roughnessMap:TEX.ironR, roughness:1});
+  }
+  set(ironMat, {color:new THREE.Color(1.25, 1.25, 1.25), map:TEX.ironC, normalMap:TEX.ironN, roughnessMap:TEX.ironR, metalnessMap:TEX.ironM, metalness:1, roughness:1});
+  return true;
+}
+function untex(){
+  const set = (m, o) => { Object.assign(m, o); m.needsUpdate = true; };
+  set(meshes.brick.material, {normalMap:null, roughnessMap:null, roughness:.85, color:new THREE.Color(1, 1, 1)});
+  set(meshes.beam.material, {normalMap:null, roughnessMap:null, roughness:.8});
+  set(ironMat, {color:new THREE.Color('#3a3f47'), map:null, normalMap:null, roughnessMap:null, metalnessMap:null, metalness:.85, roughness:.35});
+}
 function gfxEnv(sk){
   if (!GFX.pmrem) GFX.pmrem = new THREE.PMREMGenerator(renderer);
   if (GFX.envRT) GFX.envRT.dispose();
@@ -348,12 +391,13 @@ function gfxEnv(sk){
 }
 function applyGfx(envOnly){
   const on = GFX.on, set = (m, o) => { Object.assign(m, o); m.needsUpdate = true; };
-  set(ironMat, {envMap:on ? GFX.env : null, envMapIntensity:1.4});
+  set(ironMat, {envMap:on ? GFX.env : null, envMapIntensity:texOn() ? 1 : 1.4});
   set(meshes.glass.material, {envMap:on ? GFX.env : null, envMapIntensity:.8});
   if (envOnly) return;
   renderer.toneMapping = on ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; renderer.toneMappingExposure = 1.15;
   for (const k of ['brick', 'beam']) set(meshes[k].material, {map:on ? brickTex : null, bumpMap:on ? brickTex : null, bumpScale:.8});
   set(groundMat, {map:on ? groundTex : null});
+  untex(); if (on) applyTex(); setSky();
   sparks.visible = on;
   $('gfxb').setAttribute('aria-pressed', on);
   try { localStorage.setItem('ibd-gfx', on ? '1' : '0'); } catch (e) {}
@@ -619,8 +663,8 @@ function buildStage(){
   CZ = -rr(20, 27) - Math.min(stage, 10)*.4;
   theme = stage === 1 ? THEMES[0] : pick(THEMES);
   // 見た目
-  if (scene.background) scene.background.dispose();
-  scene.background = skyTexture(theme.sky); gfxEnv(scene.background);
+  if (scene.background && scene.background !== TEX.sky) scene.background.dispose();
+  scene.background = skyIsBox() ? TEX.sky : skyTexture(theme.sky); gfxEnv(scene.background);
   scene.fog.color.set(theme.fog[0]); scene.fog.near = theme.fog[1]; scene.fog.far = theme.fog[2];
   groundMat.color.set(theme.ground); lotMat.color.set(theme.lot);
   hemi.color.set(theme.hemi[0]); hemi.groundColor.set(theme.hemi[1]); hemi.intensity = theme.hemi[2];
@@ -1184,7 +1228,7 @@ $('snd').addEventListener('click', e => { soundToggle(); e.currentTarget.blur();
 $('gfxb').addEventListener('click', e => { gfxToggle(); e.currentTarget.blur(); });
 addEventListener('keydown', e => { if (e.repeat) return; if (e.key === 'm' || e.key === 'M') soundToggle(); else if (e.key === 'b' || e.key === 'B') bgmToggle(); else if (e.key === 'g' || e.key === 'G') gfxToggle(); else if (e.key === 'd' || e.key === 'D') dbgToggle(); });
 addEventListener('pointerdown', () => { if (SND.ctx && SND.ctx.state === 'suspended') SND.ctx.resume(); });
-applyGfx(); dbgInit(); runSeed = DBG.seed !== null ? DBG.seed : (Math.random()*1e9) >>> 0; buildStage(); state = 'title'; $('banner').hidden = true;
+texLoad(); applyGfx(); dbgInit(); runSeed = DBG.seed !== null ? DBG.seed : (Math.random()*1e9) >>> 0; buildStage(); state = 'title'; $('banner').hidden = true;
 resize(); requestAnimationFrame(loop);
 </script>
 </body>
