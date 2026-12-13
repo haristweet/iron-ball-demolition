@@ -471,15 +471,37 @@ const WEATHER = {
 
 /* ---------- 背景の小道具 ---------- */
 const mat = (c, o = {}) => new THREE.MeshStandardMaterial({color:c, flatShading:true, roughness:.9, ...o});
-function add(geo, m, x, y, z, sh = true){ const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = sh; o.receiveShadow = sh; deco.add(o); return o; }
+let colMeshes = [], seaZ = null;  // 飾りの当たり判定は、物理の世界ができてから、ここに貯めた形から作る（treeColliders）
+function add(geo, m, x, y, z, sh = true){ const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = sh; o.receiveShadow = sh; deco.add(o); colMeshes.push(o); return o; }
 function sidePos(minX = 11, maxX = 34){ const s = rnd() < .5 ? -1 : 1; return [s*rr(minX, maxX), rr(CZ - 40, 10)]; }
-let treeCols = [];
+let treeCols = []; const V1 = new THREE.Vector3();
 function treeColliders(){
+  /* 木と飾り（柵・サボテン・岩・山・風車・コンテナなど）の当たり判定。狙いのビルの真上にある物は、ビルのパーツと重なって弾けるので作らない */
+  const inB = (x, z) => x > B.minX - 1.5 && x < B.maxX + 1.5 && z > B.back - 1.5 && z < B.front + 1.5;
+  const mk = (d, x, y, z, q) => { if (q) d.setRotation({x:q.x, y:q.y, z:q.z, w:q.w}); world.createCollider(d.setTranslation(x, y, z).setFriction(.6).setRestitution(.2)); };
   for (const c of treeCols){
-    const d = c.k === 'ball' ? RAPIER.ColliderDesc.ball(c.r) : c.k === 'cone' ? RAPIER.ColliderDesc.cone(c.hh, c.r) : RAPIER.ColliderDesc.cylinder(c.hh, c.r);
-    world.createCollider(d.setTranslation(c.x, c.y, c.z).setFriction(.6).setRestitution(.2));
+    if (inB(c.x, c.z)) continue;
+    mk(c.k === 'ball' ? RAPIER.ColliderDesc.ball(c.r) : c.k === 'cone' ? RAPIER.ColliderDesc.cone(c.hh, c.r) : RAPIER.ColliderDesc.cylinder(c.hh, c.r), c.x, c.y, c.z);
   }
   treeCols = [];
+  for (const o of colMeshes){
+    const g = o.geometry, P = g.parameters || {}, t = g.type, sc = o.scale, q = o.quaternion, p = o.position, sm = Math.max(sc.x, sc.z);
+    if (inB(p.x, p.z) && p.y < B.H) continue;
+    if (t === 'BoxGeometry') mk(RAPIER.ColliderDesc.cuboid(P.width*sc.x/2, P.height*sc.y/2, P.depth*sc.z/2), p.x, p.y, p.z, q);
+    else if (t === 'CylinderGeometry') mk(RAPIER.ColliderDesc.cylinder(P.height*sc.y/2, (P.radiusTop + P.radiusBottom)/2*sm), p.x, p.y, p.z, q);
+    else if (t === 'ConeGeometry') mk(RAPIER.ColliderDesc.cone(P.height*sc.y/2, P.radius*sm), p.x, p.y, p.z, q);
+    else if (t === 'SphereGeometry' || t === 'IcosahedronGeometry' || t === 'DodecahedronGeometry'){
+      const r = P.radius || 1;
+      if (Math.abs(sc.x - sc.y) < .01 && Math.abs(sc.y - sc.z) < .01) mk(RAPIER.ColliderDesc.ball(r*sc.x), p.x, p.y, p.z);
+      else {  // 丘・砂丘：つぶれた丸は、点を並べた凸の形にする
+        const pts = []; for (let la = -2; la <= 4; la++) for (let a = 0; a < 12; a++){ const l = la*Math.PI/8 + (la === 4 ? 0 : 0), an = a*Math.PI/6; pts.push(sc.x*r*Math.cos(l)*Math.cos(an), sc.y*r*Math.sin(l), sc.z*r*Math.cos(l)*Math.sin(an)); }
+        const d = RAPIER.ColliderDesc.convexHull(new Float32Array(pts)); if (d) mk(d, p.x, p.y, p.z); else mk(RAPIER.ColliderDesc.ball(r*Math.max(sc.x, sc.y, sc.z)*.7), p.x, p.y, p.z);
+      }
+    } else if (t === 'TorusGeometry'){  // クレーターのふち：丸いこぶを輪にならべる
+      o.updateMatrix(); for (let k = 0; k < 8; k++){ const a = k/8*6.283; V1.set(P.radius*Math.cos(a), P.radius*Math.sin(a), 0).applyMatrix4(o.matrix); mk(RAPIER.ColliderDesc.ball(P.tube*1.1), V1.x, V1.y, V1.z); }
+    }
+  }
+  colMeshes = [];
 }
 const D = {
   city(c, neon){
@@ -559,7 +581,7 @@ const D = {
     const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); mg.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); mg.setAttribute('color', new THREE.BufferAttribute(col, 3));
     const mesh = new THREE.Mesh(mg, new THREE.MeshStandardMaterial({vertexColors:true, flatShading:true, roughness:.9})); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; deco.add(mesh);
   },
-  sea(c){ const o = add(new THREE.PlaneGeometry(900, 400), new THREE.MeshStandardMaterial({color:c, roughness:.2, metalness:.3}), 0, .05, CZ - 22 - 200, false); o.rotation.x = -Math.PI/2; o.receiveShadow = true; },
+  sea(c){ seaZ = CZ - 22; const o = add(new THREE.PlaneGeometry(900, 400), new THREE.MeshStandardMaterial({color:c, roughness:.2, metalness:.3}), 0, .05, CZ - 22 - 200, false); o.rotation.x = -Math.PI/2; o.receiveShadow = true; },
   mountains(c, snow){ const m = mat(c); for (let i = 0; i < 9; i++){ const h = rr(30, 60), x = -150 + i*38 + rr(-10, 10), z = CZ - rr(120, 170); add(new THREE.ConeGeometry(rr(25, 45), h, 6), m, x, h/2, z, false); if (snow) add(new THREE.ConeGeometry(9, 12, 6), mat('#fff'), x, h - 5, z, false); } },
   hills(c){ const m = mat(c); for (let i = 0; i < 10; i++){ const o = add(new THREE.SphereGeometry(1, 16, 10), m, -140 + i*30, -4, CZ - rr(60, 110), false); o.scale.set(rr(25, 40), rr(8, 16), rr(15, 25)); } },
   windmills(){ const m = mat('#f4f1ea'); for (let i = 0; i < 6; i++){ const x = -70 + i*28, z = CZ - rr(50, 80); add(new THREE.CylinderGeometry(.5, .9, 14, 8), m, x, 7, z, false); const hub = new THREE.Group(); hub.position.set(x, 14, z + 1); for (let k = 0; k < 3; k++){ const b = new THREE.Mesh(new THREE.BoxGeometry(.5, 7, .15), m); b.position.y = 3.5; const p = new THREE.Group(); p.rotation.z = k*2.094; p.add(b); hub.add(p); } deco.add(hub); spinners.push(hub); } },
@@ -745,7 +767,7 @@ function cityBlock(){
     const wt = cityWinTex('wall', night).clone(); wt.userData.city = true; wt.repeat.set(w/12, h/12.8); wt.needsUpdate = true;
     const m = new THREE.MeshStandardMaterial({color:walls[Math.floor(r(0, walls.length))], map:wt, roughness:.9, flatShading:true});
     if (night){ const gt = cityWinTex('glow', night).clone(); gt.userData.city = true; gt.repeat.copy(wt.repeat); gt.needsUpdate = true; m.emissiveMap = gt; m.emissive.set(neon ? glows[Math.floor(r(0, 4))] : '#ffe2a0'); m.emissiveIntensity = neon ? .55 : .4; }
-    add(new THREE.BoxGeometry(w, h, d), m, x, h/2, z);
+    add(new THREE.BoxGeometry(w, h, d), m, x, h/2, z); colMeshes.pop();
     world.createCollider(RAPIER.ColliderDesc.cuboid(w/2, h/2, d/2).setTranslation(x, h/2, z).setFriction(.7).setRestitution(.15));
   };
   const alley = r(2.6, 3.6);
@@ -776,7 +798,7 @@ function buildStage(){
   hemi.color.set(theme.hemi[0]); hemi.groundColor.set(theme.hemi[1]); hemi.intensity = theme.hemi[2];
   sun.color.set(theme.sun[0]); sun.intensity = theme.sun[1];
   stars.visible = !!theme.stars;
-  treeCols = []; clearDeco(); theme.deco();
+  treeCols = []; colMeshes = []; seaZ = null; clearDeco(); theme.deco();
   const wx = theme.weather && WEATHER[theme.weather];
   weatherPts.visible = !!wx;
   if (wx){ wxMat.color.set(wx.color); wxMat.size = wx.size; const a = wxGeo.attributes.position.array; for (let i = 0; i < WX_N; i++){ a[i*3] = rr(-25, 25); a[i*3+1] = rr(0, 32); a[i*3+2] = rr(CZ - 20, 10); } wxGeo.attributes.position.needsUpdate = true; }
@@ -813,7 +835,8 @@ function buildStage(){
   if (ball) { scene.remove(ball.mesh); ball = null; }
   dust.forEach(d => scene.remove(d.s)); dust = [];
   world = new RAPIER.World({x:0, y:-G, z:0});
-  world.createCollider(RAPIER.ColliderDesc.cuboid(300, .5, 300).setTranslation(0, -.5, 0).setFriction(.9));
+  if (seaZ === null) world.createCollider(RAPIER.ColliderDesc.cuboid(300, .5, 300).setTranslation(0, -.5, 0).setFriction(.9));
+  else { const zh = (300 - seaZ)/2; world.createCollider(RAPIER.ColliderDesc.cuboid(300, .5, zh).setTranslation(0, -.5, seaZ + zh).setFriction(.9)); }  // 海：地面を海の手前で切る。海に入った物は沈む
   cityBlock(); treeColliders();
   for (const m of Object.values(meshes)) m.count = 0;
   const bMat = meshes.glass.material;
@@ -847,11 +870,17 @@ function buildStage(){
 const aimLookY = () => Math.max(3, Math.min(10, B.H*.35));
 
 const M = new THREE.Matrix4(), V = new THREE.Vector3(), Q = new THREE.Quaternion();
+const ZERO3 = new THREE.Vector3(0, 0, 0); let seaN = 0;
+function sinkBody(b){ b.setLinearDamping(2.5); b.setAngularDamping(2.5); b.setGravityScale(.3, true); }
 function syncParts(){
   for (const p of parts){
     if (p.gone) continue;
     const t = p.body.translation(), r = p.body.rotation();
     V.set(t.x, t.y, t.z); Q.set(r.x, r.y, r.z, r.w);
+    if (seaZ !== null && t.z < seaZ && t.y < .25){  // 海に入ったら、ゆっくり沈んで見えなくなる
+      if (!p.sink){ p.sink = true; sinkBody(p.body); if ((seaN++ & 7) === 0) puff({x:t.x, y:.2, z:t.z}); }
+      if (t.y < -3){ if (!p.dead){ p.dead = true; destroyed++; hud(); } M.compose(V, Q, ZERO3); meshes[p.k].setMatrixAt(p.idx, M); p.gone = true; p.body.setEnabled(false); continue; }
+    }
     M.compose(V, Q, p.scale); meshes[p.k].setMatrixAt(p.idx, M);
   }
   for (const m of Object.values(meshes)) m.instanceMatrix.needsUpdate = true;
@@ -1057,7 +1086,7 @@ function update(dt, time){
   world.timestep = dt*scale; world.step();
   if (ball && WIND && state === 'fly'){ const m = ball.body.mass(); ball.body.applyImpulse({x:m*WIND*dt*scale, y:0, z:0}, true); }
   syncParts(); checkDestroyed(); runCharges(time);
-  if (ball){ const t = ball.body.translation(), r = ball.body.rotation(); ball.mesh.position.set(t.x, t.y, t.z); ball.mesh.quaternion.set(r.x, r.y, r.z, r.w); }
+  if (ball){ const t = ball.body.translation(), r = ball.body.rotation(); if (seaZ !== null && t.z < seaZ && t.y < .4 && !ball.sink){ ball.sink = true; sinkBody(ball.body); puff({x:t.x, y:.2, z:t.z}, true); } ball.mesh.position.set(t.x, t.y, t.z); ball.mesh.quaternion.set(r.x, r.y, r.z, r.w); }
   for (const d of dust){ d.v.multiplyScalar(.97); d.s.position.addScaledVector(d.v, dt); d.s.scale.multiplyScalar(1 + dt*.8); d.life -= dt*.6; d.s.material.opacity = Math.max(0, d.life*.7); if (d.life <= 0){ scene.remove(d.s); if (!d.shared) d.s.geometry.dispose(); d.s.material.dispose(); } }
   dust = dust.filter(d => d.life > 0);
 
@@ -1296,7 +1325,7 @@ function dbgUpdate(rawDt){
   DBG.txt.textContent = [
     `FPS ${DBG.fps.toFixed(0)}  ${ms.toFixed(1)}ms`, `描画 ${info.calls}回 / 三角 ${info.triangles}`,
     `画質 ${lv}`, `状態 ${state}  ステージ ${stage}`, `seed ${runSeed}`, `背景 ${theme ? theme.name : '-'}`, `ビル ${B ? B.name : '-'}`,
-    `パーツ ${N}  壊れた ${destroyed}  (${N ? (destroyed/N*100).toFixed(0) : 0}%/${goal}%)`, `重力 ${G}  風 ${WIND}`, `ねらい ${(aim.pull*45).toFixed(0)}°  向き ${(aim.yaw*180/Math.PI).toFixed(0)}°`,
+    `パーツ ${N}  壊れた ${destroyed}  (${N ? (destroyed/N*100).toFixed(0) : 0}%/${goal}%)` + (seaZ !== null ? `  海に沈んだ ${parts.filter(q => q.sink).length}` : ''), `重力 ${G}  風 ${WIND}`, `ねらい ${(aim.pull*45).toFixed(0)}°  向き ${(aim.yaw*180/Math.PI).toFixed(0)}°`,
     `急所 ${charges.length}  粒 ${dust.length}`
   ].join('\n');
 }
