@@ -72,6 +72,8 @@ const SFX = {
     {p:'fbn', v:.45, s:t => t > 14 ? {end:true} : {f:lerpExp(900, 160, t / 6), off:t === 4}},
   ],
   brick: [{p:'wood', v:.55, pan:'r', s:(t, x) => t > 14 ? {end:true} : {f:300 * x.pitch, off:t === 2}}],
+  // ねらいの操作：つかんだ「カチ」と、投げずに離した「コ」
+  tick: [{p:'wood', v:.32, s:(t, x) => t > 7 ? {end:true} : {f:620 * x.pitch, off:t === 1}}],
   brick3: [
     {p:'kick', v:.7, s:(t, x) => t > 20 ? {end:true} : {f:lerpExp(130 * x.pitch, 45, t / 6), off:t === 5}},
     {p:'wood', v:.4, pan:'r', s:(t, x) => t > 12 ? {end:true} : {f:180 * x.pitch, off:t === 2}},
