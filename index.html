@@ -1255,7 +1255,7 @@ function judge(){
   sfx(pct >= goal ? 'clear' : 'fail');
   if (pct >= goal){
     streak++; hud();
-    $('rt').textContent = '1撃解体！';
+    $('rt').textContent = armed ? 'ノーボム解体！' : '1撃解体！';   // 起爆装置が一度も鳴らないまま崩したときだけ
     setBig(streak);
     $('rm').textContent = `次はステージ ${stage + 1}。目標は ${Math.min(88, goal + 2)}% に上がります。`;
     $('rbtn2').hidden = true;
