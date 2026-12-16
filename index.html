@@ -34,7 +34,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:var(--fs-m)/1.5 var(--b
 h1{margin:0;font:700 var(--fs-l)/1.2 var(--head)}
 .wrap{position:relative;width:min(100% - var(--s3),calc((100vh - 96px) * 9 / 16));width:min(100% - var(--s3),calc((100dvh - 96px) * 9 / 16));aspect-ratio:9/16;border-radius:var(--r1);overflow:hidden;background:#c9b9a8;box-shadow:0 var(--s3) var(--s5) calc(var(--s3) * -1) #000a,0 0 0 var(--s1) var(--steel)}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block;outline:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-html,body,h1,.hint,.wrap,.wrap *,button{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+html,body,h1,.wrap,.wrap *,button{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .dbg,.dbg *{user-select:text;-webkit-user-select:text}
 button{touch-action:manipulation}
 
@@ -150,7 +150,6 @@ button.sub{background:transparent;color:var(--chalk);box-shadow:inset 0 0 0 2px 
 .dbg .row{display:flex;flex-wrap:wrap;gap:var(--s1);margin-top:var(--s2)}
 .dbg button{font:inherit;padding:var(--s1) var(--s2);min-height:32px;color:#ffc828;background:#1c1d20;border:1px solid #ffc82888;border-radius:var(--r0);cursor:pointer}
 .dbg button:hover{background:#2a2c31}.dbg button:focus-visible{outline:2px solid #ffc828}
-.hint{font-size:var(--fs-xs);color:color-mix(in srgb,var(--ink) 70%,transparent);text-align:center;max-width:min(100% - var(--s3),calc((100vh - 96px) * 9 / 16));max-width:min(100% - var(--s3),calc((100dvh - 96px) * 9 / 16));padding-inline:var(--s3)}
 @media (max-width:380px){.cell{min-width:var(--s5);padding-inline:var(--s1)}.cell .num{font-size:var(--fs-l)}.gauge{width:var(--s6);height:var(--s6)}.pct{font-size:var(--fs-xl)}.goalv{font-size:var(--fs-m)}.hud .panel{padding-inline:var(--s2)}}
 @media (prefers-reduced-motion:reduce){.banner,.lamp.armed,.lamp.fuse,.ov:not([hidden]),.ov:not([hidden]) .card{animation:none}.bar i,.pct{transition:none}}
 </style>
@@ -229,7 +228,6 @@ button.sub{background:transparent;color:var(--chalk);box-shadow:inset 0 0 0 2px 
     </div></div>
   </div>
 </div>
-<div class="hint">ねらいは前回の位置から調整できます。予想線は黄色が飛んでいる間、赤が壁に当たったあと（輪が当たる場所）。風も入っています</div>
 
 <script type="module">
 let THREE, RAPIER;
