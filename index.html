@@ -59,7 +59,11 @@ button{touch-action:manipulation}
 .read{display:grid;gap:var(--s1)}
 .read .top{display:flex;align-items:baseline;gap:var(--s2);white-space:nowrap}
 .pct{font-size:var(--fs-xxl);color:var(--chalk);transition:color .3s}
+.pct{flex:none}
+.lamp{flex:none}
 .pct.ok{color:var(--haz)}
+.pct.full{font-size:40px}
+.pct.full + .goalv{display:none}   /* 100%なら目標は必ず超えている。目標の位置は下のバーの赤い印で分かる */   /* 3桁（100%）のとき、目標の「/ 88%」とぶつからないよう少し小さく */
 .goalv{font-size:var(--fs-l);color:var(--dim)}
 .lamp{margin-left:auto;align-self:start;width:var(--s3);height:var(--s3);border-radius:50%;background:radial-gradient(circle at 40% 35%,#ffc4b8,var(--red) 45%,#6a140a);box-shadow:0 0 0 2px #0c0c0e,0 0 var(--s2) var(--red)}
 .lamp.off{background:radial-gradient(circle at 40% 35%,#8a6a64,#5a1a12 50%,#2a0a06);box-shadow:0 0 0 2px #0c0c0e}
@@ -1005,7 +1009,7 @@ const pctNow = () => destroyed / N * 100;
 function hud(){
   const pct = pctNow();
   $('st').textContent = stage; $('streak').textContent = streak;
-  $('pct').textContent = Math.floor(pct);
+  $('pct').textContent = Math.floor(pct); $('pctbox').classList.toggle('full', pct >= 100);
   $('barfill').style.transform = `scaleX(${Math.min(1, pct/100)})`;
   $('needle').setAttribute('transform', `rotate(${gAng(pct).toFixed(1)} 32 32)`);
   const ok = pct >= goal;
