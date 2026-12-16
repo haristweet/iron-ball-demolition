@@ -738,7 +738,7 @@ const COL = {hot:new THREE.Color('#ff4a2a'), spark:new THREE.Color('#ffe066')};
 let world, B, theme, parts = [], N = 0, ball = null, destroyed = 0, stage = 1, streak = 0, goal = 70, runSeed = 1;
 let MODE = 'A', bombs = [], bombMax = 3, selChip = -1, lastPlan = null, retryPlan = null, badgeEls = [], partBy = {};
 let state = 'title', phaseT = 0, slow = 0, shake = 0, firstHit = false, stillT = 0, clock = 0;
-let charges = [], slices = [], armed = true, fuseEnd = 0, events = [], lastEvent = 0, G = 9.81, SPEED = 30, WIND = 0, dust = [];
+let settleT = 0, charges = [], slices = [], armed = true, fuseEnd = 0, events = [], lastEvent = 0, G = 9.81, SPEED = 30, WIND = 0, dust = [];
 
 function skyTexture(c){
   const cv = document.createElement('canvas'); cv.width = 2; cv.height = 256; const g = cv.getContext('2d');
@@ -953,7 +953,7 @@ function buildStage(){
   charges.forEach(c => c.p = parts[c.at]);
   N = parts.length;
   for (const m of Object.values(meshes)){ m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
-  destroyed = 0; armed = true; fuseEnd = clock; events = []; lastEvent = clock; firstHit = false; slow = 0;
+  settleT = 0; destroyed = 0; armed = true; fuseEnd = clock; events = []; lastEvent = clock; firstHit = false; slow = 0;
   aim.pull = .45; aim.yaw = 0; state = 'aim'; phaseT = 0;
   syncParts(); hud();
   $('goal').style.left = goal + '%'; $('goalv').textContent = goal; $('place').textContent = theme.name; gaugeZone(goal);
@@ -1230,9 +1230,12 @@ function update(dt, time){
     tP.set(dist*.5, B.H*.8 + 9, CZ + dist*.75); tL.set(0, B.H*.25, CZ);
     // 爆破が終わり、ビルが落ち着いたら判定
     if (!events.length && clock > fuseEnd && clock - lastEvent > 2.5 && phaseT > 2){
+      // まだ崩れている最中に終わらないよう、「ほぼ止まった」状態が1秒つづいてから判定する
+      // （ゆっくり倒れていく途中も動いているとみなす：速さ・回る速さの両方を見る）
       let moving = 0;
-      for (const p of parts) if (!p.gone && !p.body.isSleeping()){ const v = p.body.linvel(); if (v.x*v.x + v.y*v.y + v.z*v.z > .25) moving++; }
-      if (moving < N*.02 || clock - Math.max(lastEvent, fuseEnd) > 8 || (armed && phaseT > 6)) judge();
+      for (const p of parts) if (!p.gone && !p.body.isSleeping()){ const v = p.body.linvel(), w = p.body.angvel(); if (v.x*v.x + v.y*v.y + v.z*v.z > .04 || w.x*w.x + w.y*w.y + w.z*w.z > .09) moving++; }
+      settleT = moving <= Math.max(2, N*.005) ? settleT + dt : 0;
+      if (settleT > 1 || clock - Math.max(lastEvent, fuseEnd) > 12 || (armed && phaseT > 6)) judge();
     }
   }
   const k = state === 'fly' ? 1 - Math.pow(.0004, dt) : 1 - Math.pow(.08, dt);
@@ -1253,6 +1256,7 @@ const bestKey = () => MODE === 'B' ? 'demolish-streak-b' : 'demolish-streak';
 function bestGet(){ try { return +localStorage.getItem(bestKey()) || 0; } catch(e){ return 0; } }
 function judge(){
   state = 'result'; rumble(0);
+  checkDestroyed();   // 最後にもう一度、崩れたものを数えなおす
   const pct = pctNow();
   if (MODE === 'B') return judgeB(pct);
   $('rbtn3').hidden = false;
