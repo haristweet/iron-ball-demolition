@@ -392,6 +392,7 @@ function untex(){
   set(meshes.beam.material, {normalMap:null, roughnessMap:null, roughness:.8});
   set(ironMat, {color:new THREE.Color('#3a3f47'), map:null, normalMap:null, roughnessMap:null, metalnessMap:null, metalness:.85, roughness:.35});
 }
+let NIGHT = false; const NITE_W = new THREE.Color('#9aa0c0');
 function gfxEnv(sk){
   if (!GFX.pmrem) GFX.pmrem = new THREE.PMREMGenerator(renderer);
   if (GFX.envRT) GFX.envRT.dispose();
@@ -401,10 +402,10 @@ function gfxEnv(sk){
 }
 function applyGfx(envOnly){
   const on = GFX.on, set = (m, o) => { Object.assign(m, o); m.needsUpdate = true; };
-  set(ironMat, {envMap:on ? GFX.env : null, envMapIntensity:texOn() ? 1 : 1.4});
+  set(ironMat, {envMap:on ? GFX.env : null, envMapIntensity:(texOn() ? 1 : 1.4)*(NIGHT ? 2.4 : 1)});
   set(meshes.glass.material, {envMap:on ? GFX.env : null, envMapIntensity:.8});
   if (envOnly) return;
-  renderer.toneMapping = on ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; renderer.toneMappingExposure = 1.15;
+  renderer.toneMapping = on ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; renderer.toneMappingExposure = NIGHT ? 1.5 : 1.15;
   for (const k of ['brick', 'beam']) set(meshes[k].material, {map:on ? brickTex : null, bumpMap:on ? brickTex : null, bumpScale:.8});
   set(groundMat, {map:on ? groundTex : null});
   untex(); if (on) applyTex(); setSky();
@@ -885,13 +886,16 @@ function buildStage(){
   seed = (runSeed + stage*7919) >>> 0; rnd(); rnd();
   CZ = -rr(20, 27) - Math.min(stage, 10)*.4;
   theme = stage === 1 ? THEMES[0] : pick(THEMES);
+  NIGHT = !!theme.stars || theme.name === '嵐の夜';   // 夜の面は暗くなりすぎるので、明かり・反射・露出を持ち上げる
   // 見た目
   if (scene.background && scene.background !== TEX.sky) scene.background.dispose();
   scene.background = skyIsBox() ? TEX.sky : skyTexture(theme.sky); gfxEnv(scene.background);
   scene.fog.color.set(theme.fog[0]); scene.fog.near = theme.fog[1]; scene.fog.far = theme.fog[2];
   groundMat.color.set(theme.ground); lotMat.color.set(theme.lot);
-  hemi.color.set(theme.hemi[0]); hemi.groundColor.set(theme.hemi[1]); hemi.intensity = theme.hemi[2];
-  sun.color.set(theme.sun[0]); sun.intensity = theme.sun[1];
+  hemi.color.set(theme.hemi[0]); hemi.groundColor.set(theme.hemi[1]); hemi.intensity = theme.hemi[2]*(NIGHT ? 1.9 : 1);
+  sun.color.set(theme.sun[0]); sun.intensity = theme.sun[1]*(NIGHT ? 1.7 : 1);
+  if (NIGHT){ groundMat.color.lerp(NITE_W, .22); lotMat.color.lerp(NITE_W, .22); }
+  renderer.toneMappingExposure = NIGHT ? 1.5 : 1.15;
   stars.visible = !!theme.stars;
   treeCols = []; colMeshes = []; seaZ = null; clearDeco(); theme.deco();
   const wx = theme.weather && WEATHER[theme.weather];
