@@ -49,3 +49,7 @@ Dキー、またはURLの末尾に `?debug=1` で左上に出ます（FPS・描�
 - モデル: [3d.freegameui.net](https://3d.freegameui.net/models/scene/residential)（CC0。**AI生成**のモデルです）。配布のGLBを軽くして `assets/models/` に入れています（約6MB）
 - 消すには: URLに `?tex=0` を付ける（読み込まず、従来の箱のビルだけになります）／`assets/models/` を消す（読めなければ箱のまま）
 - 同じ形はまとめて1回で描画（InstancedMesh）
+
+## バージョン表記
+
+スタート画面の下に `v日付-番号` を出しています（`index.html` の `VERSION`）。直して push するたびに上げます。表示が変わらないときは、古い版が残っている（強制更新）合図になります。

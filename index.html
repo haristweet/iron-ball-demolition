@@ -106,6 +106,7 @@ button{touch-action:manipulation}
 /* 開始・結果：鉄板の掲示板 */
 .ov{position:absolute;inset:0;display:grid;place-items:center;padding:var(--s3);background:rgba(10,10,12,.55)}
 .ov[hidden]{display:none}
+.ver{margin:var(--s2) 0 0;font:700 var(--fs-xs)/1 var(--body);color:var(--dim);text-align:center;letter-spacing:.04em}
 .ov:not([hidden]){animation:ov-in .2s ease-out}
 .ov:not([hidden]) .card{animation:card-in .24s var(--ease)}
 @keyframes ov-in{from{opacity:0}}
@@ -214,6 +215,7 @@ button.sub{background:transparent;color:var(--chalk);box-shadow:inset 0 0 0 2px 
       <p class="lead" id="smsgb">B：ビルのブロックをタップして爆弾をしかけ、爆発の順番を決めて、目標の解体率をめざします。</p>
       <button id="go" disabled>読み込み中…</button>
       <button id="gob" disabled>読み込み中…</button>
+      <p class="ver" id="ver"></p>
     </div></div>
   </div>
   <div class="ov" id="result" hidden>
@@ -392,6 +394,8 @@ function untex(){
   set(meshes.beam.material, {normalMap:null, roughnessMap:null, roughness:.8});
   set(ironMat, {color:new THREE.Color('#3a3f47'), map:null, normalMap:null, roughnessMap:null, metalnessMap:null, metalness:.85, roughness:.35});
 }
+const VERSION = '2026.12.17-1';   // 直したら日付と番号を上げる（スタート画面の下に出る）
+$('ver').textContent = 'v' + VERSION;
 let NIGHT = false; const NITE_W = new THREE.Color('#9aa0c0');
 function gfxEnv(sk){
   if (!GFX.pmrem) GFX.pmrem = new THREE.PMREMGenerator(renderer);
